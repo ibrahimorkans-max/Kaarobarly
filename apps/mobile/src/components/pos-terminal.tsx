@@ -1,14 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Pressable, Switch, View, useWindowDimensions } from 'react-native';
 import { DocumentViewer } from '@/components/doc-viewer';
 import { BarcodeScanner } from '@/components/scanner';
 import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, KV, Loader, Notice, Row, Screen, SearchBar, Select, Sheet, Txt, dt, fm, todayStr } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { newKey } from '@/lib/invoice-draft';
-import { posReceiptHtml, type Paper } from '@/lib/pdf';
+import { posReceiptHtml, printDoc, type Paper } from '@/lib/pdf';
+import { local } from '@/lib/storage';
 import { POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
 import { receiptEscPos } from '@/lib/escpos';
@@ -35,6 +36,19 @@ interface Tender {
   amount: string;
 }
 
+/** How this counter finishes a sale. Kept on the device: each till can differ. */
+interface CounterSettings {
+  /** print the slip as soon as the sale is paid (Bluetooth printer, Windows printer, or the print dialog) */
+  autoPrint: boolean;
+  copies: 1 | 2;
+  /** open the cash drawer for cash sales (Bluetooth receipt printers) */
+  drawer: boolean;
+  /** seconds the "change due" screen stays before going back to the products; 0 = no screen */
+  changeSecs: 0 | 3 | 5;
+}
+const COUNTER_KEY = 'tijar.posCounter';
+const COUNTER_DEFAULTS: CounterSettings = { autoPrint: true, copies: 1, drawer: true, changeSecs: 3 };
+
 /** Shop-scale labels: 2 + item code, then 5 digits of weight in grams (EAN-13, prefixes 20–29). */
 function scaleLabel(code: string): { itemCode: string; grams: number } | null {
   if (!/^2\d{12}$/.test(code)) return null;
@@ -58,7 +72,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const [clientId, setClientId] = useState<string | null>(null);
   const [discount, setDiscount] = useState('');
   const [heldId, setHeldId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<'' | 'cart' | 'pay' | 'held'>('');
+  const [sheet, setSheet] = useState<'' | 'cart' | 'pay' | 'held' | 'counter'>('');
   const [scan, setScan] = useState(false);
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [cashGiven, setCashGiven] = useState('');
@@ -79,9 +93,24 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [order, setOrder] = useState<TableOrder | null>(null);
   const [printers, setPrinters] = useState<PrinterSettings>({});
+  const [counter, setCounter] = useState<CounterSettings>(COUNTER_DEFAULTS);
+  const [paid, setPaid] = useState<{ number: string; total: number; change: number } | null>(null);
   useEffect(() => {
     void getPrinters().then(setPrinters);
+    void local.get<Partial<CounterSettings>>(COUNTER_KEY).then((c) => c && setCounter({ ...COUNTER_DEFAULTS, ...c }));
   }, []);
+  const saveCounter = (patch: Partial<CounterSettings>) =>
+    setCounter((c) => {
+      const next = { ...c, ...patch };
+      void local.set(COUNTER_KEY, next);
+      return next;
+    });
+  // the "paid" screen closes by itself, then the cashier is back on the products
+  useEffect(() => {
+    if (!paid || !counter.changeSecs) return;
+    const t = setTimeout(() => setPaid(null), counter.changeSecs * 1000);
+    return () => clearTimeout(t);
+  }, [paid, counter.changeSecs]);
   async function btReceipt(d: { invoice: Invoice; payments: Payment[]; change: number }, drawer: boolean) {
     const p = printers.receipt;
     if (!p || !business) return;
@@ -89,6 +118,18 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
       await sendBytes(p.address, receiptEscPos({ ...d, business, cashier: user?.name }, p.widthMm, drawer));
     } catch (e: any) {
       toast(`Receipt printer: ${e.message}`, 'error');
+    }
+  }
+
+  /** The slip, printed without asking: Bluetooth receipt printer, else the Windows receipt printer or print dialog. */
+  async function printSlip(sale: { invoice: Invoice; payments: Payment[]; change: number }, cashSale: boolean) {
+    for (let i = 0; i < counter.copies; i++) {
+      if (printers.receipt) await btReceipt(sale, i === 0 && counter.drawer && cashSale);
+      else if (business) {
+        await printDoc(posReceiptHtml({ invoice: sale.invoice, payments: sale.payments, business, change: sale.change, cashier: user?.name }, 'thermal'), 'thermal').catch((e) => toast(`Printer: ${e.message}`, 'error'));
+        // a browser opens one print dialog; a second copy is printed from it
+        if (!(globalThis as any).kaarobarlyDesktop) break;
+      }
     }
   }
 
@@ -256,10 +297,10 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     setSheet('pay');
   }
 
-  async function complete() {
+  async function complete(direct?: { tender: PosTender; amount: number }[]) {
     if (!shift) return;
-    if (remaining !== 0) return toast(remaining > 0 ? `${m(remaining)} still to pay` : `Payments are ${m(-remaining)} more than the bill`, 'error');
-    if (given && given < cashAmount) return toast('Cash given is less than the cash part', 'error');
+    if (!direct && remaining !== 0) return toast(remaining > 0 ? `${m(remaining)} still to pay` : `Payments are ${m(-remaining)} more than the bill`, 'error');
+    if (!direct && given && given < cashAmount) return toast('Cash given is less than the cash part', 'error');
     setBusy('pay');
     try {
       const r = await api<{ invoice: Invoice; change: number; pointsEarned?: number }>('/pos/sales', {
@@ -277,16 +318,19 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           tip: tipAmt,
           tableOrderId: order?.id ?? null,
           settleLines: order ? paying.map((l) => l.orderIdx).filter((x): x is number => x !== undefined) : undefined,
-          tenders: tenders.map((x) => ({ tender: x.tender, amount: parseMoney(x.amount || '0', precision) ?? 0 })).filter((x) => x.amount > 0),
-          cashGiven: given || undefined,
+          tenders: direct ?? tenders.map((x) => ({ tender: x.tender, amount: parseMoney(x.amount || '0', precision) ?? 0 })).filter((x) => x.amount > 0),
+          cashGiven: direct ? undefined : given || undefined,
           clientRequestId: requestId.current,
         },
       });
       const detail = await api<{ payments: Payment[] }>(`/invoices/${r.invoice.id}`).catch(() => ({ payments: [] as Payment[] }));
       const sale = { invoice: r.invoice, payments: detail.payments, change: r.change };
-      if (printers.receipt?.autoPrint) void btReceipt(sale, printers.receipt.openDrawer && tenders.some((x) => x.tender === 'cash'));
-      else setDone(sale);
-      if (printers.receipt?.autoPrint) toast(`Sale ${r.invoice.number ?? ''} done${r.change ? ` · change ${m(r.change)}` : ''}`);
+      const cashSale = (direct ?? tenders).some((x) => x.tender === 'cash');
+      if (counter.autoPrint) {
+        void printSlip(sale, cashSale);
+        if (counter.changeSecs) setPaid({ number: r.invoice.number ?? '', total: r.invoice.total, change: r.change });
+        else toast(`Sale ${r.invoice.number ?? ''} done${r.change ? ` · change ${m(r.change)}` : ''}`);
+      } else setDone(sale);
       if (r.pointsEarned) toast(`${r.pointsEarned} loyalty points earned`);
       setSheet('');
       reset();
@@ -369,6 +413,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
             <Txt v="small">{cart.length ? `${cart.length} item${cart.length === 1 ? '' : 's'} · qty ${qtyToString(count)}` : 'Cart is empty'}</Txt>
             <Txt style={{ fontWeight: '800', fontSize: 22 }}>{m(total)}</Txt>
           </Pressable>
+          <Btn kind="secondary" icon="cash-outline" title="Cash" onPress={() => complete([{ tender: 'cash', amount: total }])} loading={busy === 'pay'} disabled={!cart.length || total <= 0} style={{ flex: 0.8 }} />
           <Btn icon="card-outline" title="Charge" onPress={startPay} disabled={!cart.length} style={{ flex: 1 }} />
         </Row>
       }>
@@ -384,6 +429,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
         <Row gap={8}>
           {(held.data?.length ?? 0) > 0 && <IconBtn icon="pause-circle-outline" label={`Parked bills (${held.data!.length})`} onPress={() => setSheet('held')} />}
           <IconBtn icon="return-down-back-outline" label="Returns" onPress={() => router.push('/pos/returns')} />
+          <IconBtn icon="settings-outline" label="Counter settings" onPress={() => setSheet('counter')} />
         </Row>
       </Row>
       <Row>
@@ -548,7 +594,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
             {change > 0 && <KV k="Change to give" v={m(change)} bold />}
           </>
         )}
-        <Btn icon="checkmark-circle-outline" title="Complete sale" onPress={complete} loading={busy === 'pay'} disabled={remaining !== 0} />
+        <Btn icon="checkmark-circle-outline" title="Complete sale" onPress={() => complete()} loading={busy === 'pay'} disabled={remaining !== 0} />
       </Sheet>
 
       <Sheet visible={sheet === 'held'} title="Parked bills" onClose={() => setSheet('')}>
@@ -574,6 +620,47 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           </Card>
         ))}
       </Sheet>
+
+      <Sheet visible={sheet === 'counter'} title="Counter settings" onClose={() => setSheet('')}>
+        <Txt v="small">These apply to this device only, so each till can work its own way.</Txt>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Txt style={{ fontWeight: '700' }}>Print the slip automatically</Txt>
+            <Txt v="small">{printers.receipt ? `On ${printers.receipt.name} (Bluetooth)` : (globalThis as any).kaarobarlyDesktop ? 'On the Windows receipt printer chosen in Printers' : 'Opens the print dialog'}</Txt>
+          </View>
+          <Switch accessibilityLabel="Print automatically" value={counter.autoPrint} onValueChange={(v) => saveCounter({ autoPrint: v })} />
+        </Row>
+        <Txt v="label">Copies</Txt>
+        <Chips value={String(counter.copies)} onChange={(v) => saveCounter({ copies: Number(v) as 1 | 2 })} options={[{ value: '1', label: '1 copy' }, { value: '2', label: '2 copies' }]} />
+        <Txt v="label">Show the change due for</Txt>
+        <Chips value={String(counter.changeSecs)} onChange={(v) => saveCounter({ changeSecs: Number(v) as 0 | 3 | 5 })} options={[{ value: '0', label: "Don't show" }, { value: '3', label: '3 seconds' }, { value: '5', label: '5 seconds' }]} />
+        {!!printers.receipt && (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Txt style={{ flex: 1, fontWeight: '700' }}>Open the cash drawer on cash sales</Txt>
+            <Switch accessibilityLabel="Open cash drawer" value={counter.drawer} onValueChange={(v) => saveCounter({ drawer: v })} />
+          </Row>
+        )}
+        <Btn kind="secondary" icon="print-outline" title="Printers" onPress={() => { setSheet(''); router.push('/printers'); }} />
+      </Sheet>
+
+      {paid && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Next customer" onPress={() => setPaid(null)} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: th.dark ? 'rgba(4,17,26,0.94)' : 'rgba(238,244,243,0.96)', alignItems: 'center', justifyContent: 'center', gap: 10, zIndex: 50 }}>
+          <View style={{ width: 96, height: 96, borderRadius: 48, backgroundColor: th.success, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="checkmark" size={58} color="#fff" />
+          </View>
+          <Txt v="h">Paid · {paid.number}</Txt>
+          <Txt v="sub">{m(paid.total)}</Txt>
+          {paid.change > 0 ? (
+            <View style={{ alignItems: 'center', marginTop: 10 }}>
+              <Txt v="label">Change to give</Txt>
+              <Txt style={{ fontSize: 54, fontWeight: '900', color: th.primary }}>{m(paid.change)}</Txt>
+            </View>
+          ) : (
+            <Txt v="small">No change due</Txt>
+          )}
+          <Txt v="small" style={{ marginTop: 16 }}>{counter.autoPrint ? 'Slip printing · ' : ''}Tap for the next customer</Txt>
+        </Pressable>
+      )}
 
       {done && business && (
         <DocumentViewer visible={!!done} onClose={() => setDone(null)} title={`Sale ${done.invoice.number ?? ''}${done.change ? ` · change ${m(done.change)}` : ''}`} fileName={`receipt-${done.invoice.number ?? todayStr()}`} build={buildReceipt} template={business.invoiceTemplate} defaultPaper="thermal" note="Tap Print for the receipt printer, or share it on WhatsApp as a PDF." actions={printers.receipt ? <Btn small kind="secondary" icon="bluetooth-outline" title={`Print on ${printers.receipt.name}`} onPress={() => btReceipt(done, false)} /> : undefined} />

@@ -70,3 +70,39 @@ test('unpaid purchase bills: overdue, due soon, aging, suppliers, part and full 
   assert.equal(after.totals.overdue, 0);
   assert.equal((await call(token, 'GET', '/purchases/summary')).body.unpaid, 150_000);
 });
+
+test('purchase payment status, history, status filter and supplier statement', async () => {
+  const token = (await call('', 'POST', '/auth/register', { businessName: 'Status Traders', name: 'Owner', email: 'status@test.dev', password: 'test-pass-123' })).body.accessToken as string;
+  const businessId = (await call(token, 'GET', '/businesses')).body[0].id as string;
+  const supplier = (await call(token, 'POST', '/suppliers', { name: 'Noor Oil Mills' })).body;
+  const bill = (amount: number, installments: { dueDate: string; amount: number; paid?: boolean; paidDate?: string }[]) =>
+    call(token, 'POST', '/purchases', { businessId, supplierId: supplier.id, supplier: 'Noor Oil Mills', date: plus(-5), method: 'cash', lines: [{ name: 'Oil', qty: 1000, unitPrice: amount }], installments });
+
+  const paid = (await bill(10_000, [])).body;
+  const unpaid = (await bill(20_000, [{ dueDate: plus(10), amount: 20_000 }])).body;
+  const partial = (await bill(30_000, [{ dueDate: plus(-5), amount: 12_000, paid: true, paidDate: plus(-5) }, { dueDate: plus(20), amount: 18_000 }])).body;
+  const inst = (await bill(40_000, [{ dueDate: plus(5), amount: 20_000 }, { dueDate: plus(35), amount: 20_000 }])).body;
+  assert.equal(paid.payStatus, 'paid');
+  assert.equal(unpaid.payStatus, 'unpaid');
+  assert.equal(partial.payStatus, 'partially_paid');
+  assert.equal(inst.payStatus, 'installments');
+  assert.deepEqual(partial.payments, [{ date: plus(-5), amount: 12_000 }]);
+  assert.deepEqual(paid.payments, [{ date: plus(-5), amount: 10_000 }]);
+
+  for (const st of ['paid', 'unpaid', 'partially_paid', 'installments']) {
+    const list = (await call(token, 'GET', `/purchases?status=${st}`)).body;
+    assert.equal(list.length, 1, st);
+  }
+
+  // paying part of the unpaid bill makes it partially paid, with a payment in its history
+  const after = (await call(token, 'POST', `/purchases/${unpaid.id}/pay`, { amount: 5_000 })).body;
+  assert.equal(after.payStatus, 'partially_paid');
+  assert.equal(after.payments.length, 1);
+  assert.equal(after.balance, 15_000);
+
+  const st = (await call(token, 'GET', `/suppliers/${supplier.id}`)).body.statement;
+  assert.equal(st.billed, 100_000);
+  assert.equal(st.paid, 10_000 + 12_000 + 5_000);
+  assert.equal(st.balance, 100_000 - 27_000);
+  assert.equal(st.rows.at(-1).balance, st.balance);
+});

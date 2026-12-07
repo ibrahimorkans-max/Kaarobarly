@@ -57,7 +57,11 @@ export default function NewPurchase() {
   const [notes, setNotes] = useState('');
   const [reference, setReference] = useState('');
   const [taxPaid, setTaxPaid] = useState('');
-  const [onPlan, setOnPlan] = useState(false);
+  /** how the bill is paid: all now, all later, part now, or on a schedule */
+  const [payMode, setPayMode] = useState<'paid' | 'unpaid' | 'partial' | 'installments'>('paid');
+  const onPlan = payMode === 'installments';
+  const [dueOn, setDueOn] = useState(addDays(todayStr(), 30));
+  const [paidPart, setPaidPart] = useState('');
   const [plan, setPlan] = useState<{ key: string; dueDate: string; amount: string; paid: boolean }[]>([]);
   const [attachment, setAttachment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,7 +89,9 @@ export default function NewPurchase() {
     setNotes(p.notes);
     setReference(p.reference ?? '');
     setTaxPaid(p.taxAmount ? moneyToInput(p.taxAmount, p.currencyPrecision) : '');
-    setOnPlan((p.installments ?? []).length > 0);
+    const pl = p.installments ?? [];
+    setPayMode(!pl.length ? 'paid' : pl.length === 1 && !pl[0].paid ? 'unpaid' : 'installments');
+    if (pl.length === 1) setDueOn(pl[0].dueDate);
     setPlan((p.installments ?? []).map((x) => ({ key: newKey(), dueDate: x.dueDate, amount: moneyToInput(x.amount, p.currencyPrecision), paid: x.paid })));
   }, [editing.data]);
 
@@ -99,7 +105,17 @@ export default function NewPurchase() {
   const planAmounts = plan.map((x) => parseMoney(x.amount || '0', precision) ?? 0);
   const planSum = planAmounts.reduce((a, b) => a + b, 0);
   const planPaid = plan.reduce((a, x, i) => a + (x.paid ? planAmounts[i] : 0), 0);
-  const paidNow = onPlan ? planPaid : total;
+  const partAmt = parseMoney(paidPart || '0', precision) ?? 0;
+  const paidNow = payMode === 'installments' ? planPaid : payMode === 'unpaid' ? 0 : payMode === 'partial' ? partAmt : total;
+  /** the payment plan sent to the server for the chosen mode */
+  const planBody = () =>
+    payMode === 'unpaid'
+      ? [{ dueDate: dueOn, amount: total, paid: false }]
+      : payMode === 'partial'
+        ? [{ dueDate: date, amount: partAmt, paid: true, paidDate: date }, { dueDate: dueOn, amount: total - partAmt, paid: false }]
+        : payMode === 'installments'
+          ? plan.map((x, i) => ({ dueDate: x.dueDate, amount: planAmounts[i], paid: x.paid }))
+          : [];
   /** Split the bill into n monthly installments; the first absorbs any rounding. */
   function split(n: number) {
     const unit = 10 ** precision;
@@ -154,6 +170,8 @@ export default function NewPurchase() {
     }
     if (!e.lines && total <= 0) e.lines = 'The bill total must be above zero';
     if (!bizId) e.business = 'Choose a business';
+    if ((payMode === 'unpaid' || payMode === 'partial') && !isDate(dueOn)) e.plan = 'Enter when the rest is due';
+    if (payMode === 'partial' && !e.lines && (partAmt <= 0 || partAmt >= total)) e.plan = `Enter how much you paid now: more than 0 and less than ${money(total)}`;
     if (onPlan && !e.lines) {
       if (!plan.length) e.plan = 'Add installments, or turn off "Pay in installments"';
       else if (plan.some((x, i) => !isDate(x.dueDate) || planAmounts[i] <= 0)) e.plan = 'Every installment needs a date and an amount';
@@ -175,7 +193,7 @@ export default function NewPurchase() {
         notes: notes.trim(),
         reference: method === 'cash' ? '' : reference.trim(),
         taxAmount: taxPaid.trim() ? (parseMoney(taxPaid) ?? 0) : 0,
-        installments: onPlan ? plan.map((x, i) => ({ dueDate: x.dueDate, amount: planAmounts[i], paid: x.paid })) : [],
+        installments: planBody(),
         attachment,
         ...(id ? {} : { clientRequestId: requestId.current }),
       };
@@ -286,33 +304,37 @@ export default function NewPurchase() {
             <Field label="Transaction ID" value={reference} onChangeText={setReference} placeholder="Bank / JazzCash / Easypaisa transaction ID or cheque no." />
           )}
           <AccountSelect label="Paid from" accounts={(accounts.data ?? []).filter((a) => a.businessId === bizId)} value={accountId} onChange={setAccountId} />
-          <Card>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <View style={{ flex: 1 }}>
-                <Txt style={{ fontWeight: '700' }}>Pay in installments</Txt>
-                <Txt v="small">Only installments marked paid are taken out as money out.</Txt>
-              </View>
-              <Switch
-                accessibilityLabel="Pay in installments"
-                value={onPlan}
-                onValueChange={(on) => {
-                  setOnPlan(on);
-                  if (on && !plan.length && total > 0) split(2);
-                }}
-              />
-            </Row>
-          </Card>
-          {!onPlan && total > 0 && (
-            <Btn
-              small
-              kind="secondary"
-              icon="time-outline"
-              title="Pay later (unpaid, due in 30 days)"
-              onPress={() => {
-                setOnPlan(true);
-                setPlan([{ key: newKey(), dueDate: addDays(isDate(date) ? date : todayStr(), 30), amount: moneyToInput(total, precision), paid: false }]);
-              }}
-            />
+          <Txt v="label">Payment</Txt>
+          <Chips
+            value={payMode}
+            onChange={(v) => {
+              setPayMode(v);
+              if (v === 'installments' && !plan.length && total > 0) split(2);
+              if ((v === 'unpaid' || v === 'partial') && !isDate(dueOn)) setDueOn(addDays(isDate(date) ? date : todayStr(), 30));
+            }}
+            options={[
+              { value: 'paid', label: 'Paid' },
+              { value: 'unpaid', label: 'Unpaid' },
+              { value: 'partial', label: 'Partially paid' },
+              { value: 'installments', label: 'Installments' },
+            ]}
+          />
+          <Txt v="small">
+            {payMode === 'paid'
+              ? 'The whole bill is taken from the account above as money out.'
+              : payMode === 'unpaid'
+                ? 'Nothing leaves your account now. It shows in Unpaid purchases until you pay it.'
+                : payMode === 'partial'
+                  ? 'What you pay now is money out today; the rest is owed until its due date.'
+                  : 'Only installments marked paid are taken out as money out.'}
+          </Txt>
+          {payMode === 'partial' && <Field label="Paid now" money value={paidPart} onChangeText={setPaidPart} placeholder="0" />}
+          {(payMode === 'unpaid' || payMode === 'partial') && (
+            <>
+              <DateField label={payMode === 'partial' ? 'Rest due on' : 'Due on'} value={dueOn} onChange={setDueOn} quick={[{ label: '7 days', value: addDays(isDate(date) ? date : todayStr(), 7) }, { label: '15 days', value: addDays(isDate(date) ? date : todayStr(), 15) }, { label: '30 days', value: addDays(isDate(date) ? date : todayStr(), 30) }]} />
+              {payMode === 'partial' && total > 0 && partAmt > 0 && partAmt < total && <KV k="Still owed" v={money(total - partAmt)} />}
+              {!!errors.plan && <Notice kind="danger">{errors.plan}</Notice>}
+            </>
           )}
           {onPlan && (
             <>

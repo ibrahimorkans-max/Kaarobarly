@@ -782,6 +782,7 @@ const STATUS: Record<string, { label: string; tone: 'success' | 'warn' | 'danger
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   pending: { label: 'Pending', tone: 'info' },
   partial: { label: 'Part Paid', tone: 'warn' },
+  installments: { label: 'Installments', tone: 'info' },
   verified: { label: 'Verified', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
   active: { label: 'Active', tone: 'success' },

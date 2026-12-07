@@ -3,11 +3,11 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Image, View } from 'react-native';
 import { DocumentViewer } from '@/components/doc-viewer';
-import { Btn, Card, InstallmentBadge, KV, Loader, Row, Screen, Section, Txt, confirm, fd, fm, todayStr } from '@/components/ui';
+import { Badge, Btn, Card, Field, InstallmentBadge, KV, Loader, Row, Screen, Section, Sheet, Txt, confirm, fd, fm, todayStr } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { purchaseSlipHtml, txnId, type Paper } from '@/lib/pdf';
-import { PAYMENT_METHOD_LABELS, qtyToString, type BusinessProfile, type InvoiceTemplate, type Purchase } from '@/lib/shared';
+import { PAYMENT_METHOD_LABELS, PURCHASE_PAY_STATUS_LABELS, moneyToInput, parseMoney, qtyToString, type BusinessProfile, type InvoiceTemplate, type Purchase } from '@/lib/shared';
 
 export default function PurchaseDetail() {
   const t = useTheme();
@@ -22,6 +22,27 @@ export default function PurchaseDetail() {
   const buildDoc = useCallback((paper: Paper, template: InvoiceTemplate) => (p && biz ? purchaseSlipHtml(p, biz, paper, template) : ''), [p, biz]);
   const m = (v: number) => fm(v, p);
   const [toggling, setToggling] = useState(-1);
+  const [paying, setPaying] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+
+  /** Record a part or full payment; it clears the earliest amounts due first. */
+  async function pay(all: boolean) {
+    if (!p) return;
+    const amount = all ? undefined : parseMoney(payAmount, p.currencyPrecision);
+    if (!all && (!amount || amount <= 0)) return toast('Enter the amount you paid', 'error');
+    if (!all && amount! > (p.balance ?? 0)) return toast(`Only ${m(p.balance)} is owed on this bill`, 'error');
+    setBusy(true);
+    try {
+      await api(`/purchases/${p.id}/pay`, { body: all ? { all: true } : { amount } });
+      toast(all || amount === p.balance ? 'Bill paid in full' : `${m(amount!)} paid`);
+      setPaying(false);
+      reload();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function setPaid(index: number, paid: boolean) {
     if (!p) return;
@@ -76,14 +97,15 @@ export default function PurchaseDetail() {
               <Txt style={{ fontWeight: '800', fontSize: 28 }} color={t.danger}>
                 − {m(p.paid ?? p.total)}
               </Txt>
-              {(p.balance ?? 0) > 0 && (
-                <Row gap={8}>
-                  <InstallmentBadge status={(p.paid ?? 0) > 0 ? 'partial' : 'pending'} />
+              <Row gap={8} style={{ flexWrap: 'wrap' }}>
+                {!!p.payStatus && <Badge status={p.payStatus === 'unpaid' ? 'overdue' : p.payStatus} label={PURCHASE_PAY_STATUS_LABELS[p.payStatus]} />}
+                {(p.balance ?? 0) > 0 && (
                   <Txt v="small">
                     {m(p.balance)} still to pay of {m(p.total)}
                   </Txt>
-                </Row>
-              )}
+                )}
+              </Row>
+              {(p.balance ?? 0) > 0 && can('finance.manage') && <Btn icon="cash-outline" title="Record payment" onPress={() => { setPayAmount(moneyToInput(p.balance, p.currencyPrecision)); setPaying(true); }} />}
             </Card>
 
             <Btn icon="document-text-outline" title="Purchase slip · print, PDF or share" onPress={() => setViewer(true)} disabled={!biz} />
@@ -136,6 +158,27 @@ export default function PurchaseDetail() {
               </Section>
             )}
 
+            {(p.payments?.length ?? 0) > 0 && (
+              <Section title={`Payment history (${p.payments.length})`}>
+                <Card>
+                  {p.payments.map((x, i) => (
+                    <Row key={i} gap={10} style={{ paddingVertical: 6, borderBottomWidth: i < p.payments.length - 1 ? 1 : 0, borderColor: t.border }}>
+                      <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: t.successSoft, alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name="checkmark" size={17} color={t.success} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Txt style={{ fontWeight: '700' }}>{fd(x.date)}</Txt>
+                        <Txt v="small">{[PAYMENT_METHOD_LABELS[p.method], p.accountName].filter(Boolean).join(' · ')}</Txt>
+                      </View>
+                      <Txt style={{ fontWeight: '800' }}>{m(x.amount)}</Txt>
+                    </Row>
+                  ))}
+                  <KV k="Paid" v={m(p.paid ?? 0)} bold />
+                  {(p.balance ?? 0) > 0 && <KV k="Still owed" v={m(p.balance)} color={t.danger} />}
+                </Card>
+              </Section>
+            )}
+
             <Section title="Money out">
               <Card>
                 <KV k="Paid from" v={p.accountName || PAYMENT_METHOD_LABELS[p.method]} />
@@ -162,6 +205,15 @@ export default function PurchaseDetail() {
           </>
         )}
       </Loader>
+      {p && (
+        <Sheet visible={paying} title={`Pay ${p.supplier}`} onClose={() => setPaying(false)}>
+          <KV k="Still owed" v={m(p.balance ?? 0)} bold />
+          <Field label="Amount paid now" money value={payAmount} onChangeText={setPayAmount} />
+          <Txt v="small">Recorded as money out from {p.accountName || PAYMENT_METHOD_LABELS[p.method]}, dated today. A part payment leaves the rest owed.</Txt>
+          <Btn icon="checkmark" title="Record payment" loading={busy} onPress={() => pay(false)} />
+          <Btn kind="secondary" title={`Pay all ${m(p.balance ?? 0)}`} loading={busy} onPress={() => pay(true)} />
+        </Sheet>
+      )}
       {p && biz && <DocumentViewer visible={viewer} onClose={() => setViewer(false)} title={`Purchase ${p.number}`} fileName={`purchase-${p.number}`} build={buildDoc} template={biz.invoiceTemplate ?? 'amber'} defaultPaper="A5" />}
     </Screen>
   );

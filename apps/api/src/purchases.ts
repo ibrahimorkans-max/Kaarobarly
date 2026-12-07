@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PAYMENT_METHODS, type Purchase, type PurchaseSummary } from '../../../packages/shared/src/index';
+import { PAYMENT_METHODS, PURCHASE_PAY_STATUSES, type Purchase, type PurchasePayStatus, type PurchaseSummary } from '../../../packages/shared/src/index';
 import { HttpError, type AuthContext } from './perm';
 import { now, today, uid, type Db, type Row } from './core';
 import { ownedRow } from './domain';
@@ -75,6 +75,17 @@ const planOf = (r: Row): Plan => {
     return [];
   }
 };
+/**
+ * Where a bill stands. Nothing owed is "paid"; two or more payments still scheduled is "installments";
+ * otherwise "partially paid" once something was paid, else "unpaid".
+ */
+export function payStatusOf(total: number, plan: Plan): PurchasePayStatus {
+  const open = plan.filter((x) => !x.paid);
+  if (!plan.length || !open.length) return 'paid';
+  if (open.length >= 2) return 'installments';
+  return plan.some((x) => x.paid) ? 'partially_paid' : 'unpaid';
+}
+
 /** What has actually left the account: everything, or only the installments marked paid. */
 const paidOf = (total: number, plan: Plan) => (plan.length ? plan.filter((x) => x.paid).reduce((a, x) => a + x.amount, 0) : total);
 
@@ -86,6 +97,10 @@ function map(r: Row): Purchase {
     installments: plan,
     paid,
     balance: r.total - paid,
+    payStatus: payStatusOf(r.total, plan),
+    payments: plan.length
+      ? plan.filter((x) => x.paid).map((x) => ({ date: x.paidDate || r.date, amount: x.amount })).sort((a, b) => a.date.localeCompare(b.date))
+      : [{ date: r.date, amount: r.total }],
     id: r.id,
     number: r.number,
     businessId: r.business_id,
@@ -113,6 +128,8 @@ function map(r: Row): Purchase {
 
 export interface PurchaseFilter {
   businessId?: string;
+  /** paid, unpaid, partially_paid or installments */
+  status?: string;
   from?: string;
   to?: string;
   q?: string;
@@ -134,6 +151,10 @@ function where(tenantId: string, f: PurchaseFilter): [string, any[]] {
 
 export function listPurchases(db: Db, tenantId: string, f: PurchaseFilter, limit: number, offset: number): Purchase[] {
   const [w, args] = where(tenantId, f);
+  if (f.status && (PURCHASE_PAY_STATUSES as readonly string[]).includes(f.status)) {
+    // status comes from the payment plan, so filter after reading
+    return db.all(`${SELECT} where ${w} order by p.date desc, p.created_at desc`, ...args).map(map).filter((p) => p.payStatus === f.status).slice(offset, offset + limit);
+  }
   return db.all(`${SELECT} where ${w} order by p.date desc, p.created_at desc limit ? offset ?`, ...args, limit, offset).map(map);
 }
 

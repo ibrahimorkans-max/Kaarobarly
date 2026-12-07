@@ -8,13 +8,20 @@ import { useAuth, useTheme } from '@/lib/app-context';
 import { ORDER_STATUS_LABELS, type GoodsReceipt, type Purchase, type PurchaseOrder, type Supplier } from '@/lib/shared';
 import { SupplierSheet, supplierToForm, type SupplierForm } from '@/components/supplier-sheet';
 
-type Tab = 'bills' | 'orders' | 'receipts';
+type Tab = 'bills' | 'orders' | 'receipts' | 'statement';
+
+interface Statement {
+  rows: { date: string; kind: 'opening' | 'bill' | 'payment'; ref: string; purchaseId: string | null; debit: number; credit: number; balance: number }[];
+  balance: number;
+  billed: number;
+  paid: number;
+}
 
 export default function SupplierProfile() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const th = useTheme();
   const { can } = useAuth();
-  const { data, loading, error, reload, refreshing } = useApi<{ supplier: Supplier; purchases: Purchase[]; orders: PurchaseOrder[]; receipts: GoodsReceipt[] }>(`/suppliers/${id}`);
+  const { data, loading, error, reload, refreshing } = useApi<{ supplier: Supplier; purchases: Purchase[]; orders: PurchaseOrder[]; receipts: GoodsReceipt[]; statement: Statement }>(`/suppliers/${id}`);
   const [tab, setTab] = useState<Tab>('bills');
   const [form, setForm] = useState<SupplierForm | null>(null);
   const s = data?.supplier;
@@ -63,11 +70,43 @@ export default function SupplierProfile() {
               value={tab}
               onChange={setTab}
               options={[
+                { value: 'statement', label: 'Statement' },
                 { value: 'bills', label: `Bills (${data!.purchases.length})` },
                 { value: 'orders', label: `Orders (${data!.orders.length})` },
                 { value: 'receipts', label: `Received (${data!.receipts.length})` },
               ]}
             />
+            {tab === 'statement' && data!.statement && (
+              <Card style={{ gap: 0 }}>
+                <Row style={{ justifyContent: 'space-between', paddingBottom: 8 }}>
+                  <View>
+                    <Txt v="small">Bills</Txt>
+                    <Txt style={{ fontWeight: '800' }}>{fm(data!.statement.billed)}</Txt>
+                  </View>
+                  <View>
+                    <Txt v="small">Paid</Txt>
+                    <Txt style={{ fontWeight: '800', color: th.success }}>{fm(data!.statement.paid)}</Txt>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Txt v="small">Balance owed</Txt>
+                    <Txt style={{ fontWeight: '900', color: data!.statement.balance > 0 ? th.danger : th.text }}>{fm(data!.statement.balance)}</Txt>
+                  </View>
+                </Row>
+                {data!.statement.rows.filter((r) => r.kind !== 'opening' || r.debit).map((r, i) => (
+                  <Row key={i} gap={10} style={{ paddingVertical: 8, borderTopWidth: 1, borderColor: th.border }}>
+                    <View style={{ flex: 1 }}>
+                      <Txt style={{ fontWeight: '700' }} onPress={r.purchaseId ? () => router.push({ pathname: '/purchase/[id]', params: { id: r.purchaseId! } }) : undefined}>
+                        {r.kind === 'payment' ? `Payment · ${r.ref}` : r.ref}
+                      </Txt>
+                      <Txt v="small">{r.date ? fd(r.date) : 'Before your first bill'}</Txt>
+                    </View>
+                    <Txt style={{ minWidth: 90, textAlign: 'right', fontWeight: '700', color: r.credit ? th.success : th.text }}>{r.credit ? `− ${fm(r.credit)}` : fm(r.debit)}</Txt>
+                    <Txt style={{ minWidth: 90, textAlign: 'right', fontWeight: '800' }}>{fm(r.balance)}</Txt>
+                  </Row>
+                ))}
+                {data!.statement.rows.length <= 1 && <Txt v="sub">No bills or payments yet.</Txt>}
+              </Card>
+            )}
             {tab === 'bills' &&
               (data!.purchases.length === 0 ? (
                 <Txt v="sub">No bills yet.</Txt>
@@ -81,7 +120,7 @@ export default function SupplierProfile() {
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 4 }}>
                         <Txt style={{ fontWeight: '700' }}>{fm(p.total, p)}</Txt>
-                        <Badge status={p.balance > 0 ? 'unpaid' : 'paid'} label={p.balance > 0 ? `${fm(p.balance, p)} due` : 'Paid'} />
+                        <Badge status={p.payStatus === 'unpaid' ? 'overdue' : p.payStatus ?? (p.balance > 0 ? 'unpaid' : 'paid')} label={p.balance > 0 ? `${fm(p.balance, p)} due` : 'Paid'} />
                       </View>
                     </Row>
                   </Card>

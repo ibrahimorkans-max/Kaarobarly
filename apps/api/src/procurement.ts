@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lineAmount, type DocLine, type GoodsReceipt, type PurchaseOrder, type PurchaseRequest, type Supplier } from '../../../packages/shared/src/index';
+import { lineAmount, type DocLine, type GoodsReceipt, type Purchase, type PurchaseOrder, type PurchaseRequest, type Supplier } from '../../../packages/shared/src/index';
 import { now, today, uid, type Db, type Row } from './core';
 import { ownedRow } from './domain';
 import { HttpError, type AuthContext } from './perm';
@@ -132,7 +132,24 @@ export function supplierActivity(db: Db, tenantId: string, id: string) {
   const purchases = db.all('select id from purchase where tenant_id = ? and supplier_id = ? order by date desc, created_at desc limit 100', tenantId, id).map((r) => getPurchase(db, tenantId, r.id));
   const orders = db.all(`${ORDER_SELECT} where o.tenant_id = ? and o.supplier_id = ? order by o.date desc limit 100`, tenantId, id).map(mapOrder);
   const receipts = db.all(`${RECEIPT_SELECT} where g.tenant_id = ? and g.supplier_id = ? order by g.date desc limit 100`, tenantId, id).map(mapReceipt);
-  return { supplier, purchases, orders, receipts };
+  return { supplier, purchases, orders, receipts, statement: supplierStatement(supplier.openingBalance, purchases) };
+}
+
+/** Everything with this supplier in date order: bills raise what is owed, payments lower it. */
+function supplierStatement(opening: number, purchases: Purchase[]) {
+  const moves: { date: string; kind: 'opening' | 'bill' | 'payment'; ref: string; purchaseId: string | null; debit: number; credit: number }[] = [];
+  for (const p of purchases) {
+    moves.push({ date: p.date, kind: 'bill', ref: p.billNo ? `${p.number} · bill ${p.billNo}` : p.number, purchaseId: p.id, debit: p.total, credit: 0 });
+    for (const pay of p.payments) moves.push({ date: pay.date, kind: 'payment', ref: p.number, purchaseId: p.id, debit: 0, credit: pay.amount });
+  }
+  moves.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'bill' ? -1 : 1));
+  let balance = opening;
+  const rows: ((typeof moves)[number] & { balance: number })[] = [{ date: '', kind: 'opening', ref: 'Opening balance', purchaseId: null, debit: opening, credit: 0, balance: opening }];
+  for (const m of moves) {
+    balance += m.debit - m.credit;
+    rows.push({ ...m, balance });
+  }
+  return { rows, balance, billed: moves.reduce((a, m) => a + m.debit, 0), paid: moves.reduce((a, m) => a + m.credit, 0) };
 }
 
 export { supplierFor };

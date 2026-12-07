@@ -616,7 +616,7 @@ export function registerRoutes(app: AppLike, db: Db) {
 
   const purchaseFilter = (req: Req): pur.PurchaseFilter => {
     const s = (k: string) => (req.query[k] ? String(req.query[k]) : undefined);
-    return { businessId: s('businessId'), from: s('from'), to: s('to'), q: s('q') };
+    return { businessId: s('businessId'), from: s('from'), to: s('to'), q: s('q'), status: s('status') };
   };
   app.get('/purchases/summary', need('reports.view'), (req: Req, res: Res) => res.json(pur.purchaseSummary(db, T(req), purchaseFilter(req))));
   app.get('/purchases/unpaid', need('reports.view'), (req: Req, res: Res) =>

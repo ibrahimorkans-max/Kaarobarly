@@ -7,11 +7,11 @@ import { DocumentViewer } from '@/components/doc-viewer';
 import { purchasesListHtml, type Paper } from '@/lib/pdf';
 import { useDebounced } from '@/components/rows';
 import { Hero, HeroStylePicker, useScreenStyle } from '@/components/styles-kit';
-import { Btn, Card, Chips, Empty, FadeIn, IconBtn, InstallmentBadge, Loader, Row, Screen, SearchBar, Section, Txt, addDays, fd, fm, todayStr } from '@/components/ui';
+import { Badge, Btn, Card, Chips, Empty, FadeIn, IconBtn, InstallmentBadge, Loader, Row, Screen, SearchBar, Section, Txt, addDays, fd, fm, todayStr } from '@/components/ui';
 import { qs, useApi } from '@/lib/api';
 import { useWorkspace } from '@/lib/workspace';
 import { useAuth, useTheme } from '@/lib/app-context';
-import { qtyToString, type BusinessProfile, type Purchase, type PurchaseSummary } from '@/lib/shared';
+import { PURCHASE_PAY_STATUSES, PURCHASE_PAY_STATUS_LABELS, qtyToString, type BusinessProfile, type Purchase, type PurchasePayStatus, type PurchaseSummary } from '@/lib/shared';
 
 const RANGE_LABELS: Record<string, string> = { month: 'This month', '30d': 'Last 30 days', year: 'This year', all: 'All time' };
 
@@ -45,7 +45,8 @@ function PurchaseRow({ p }: { p: Purchase }) {
           <Txt style={{ fontWeight: '800' }} color={t.danger}>
             − {fm(p.total, p)}
           </Txt>
-          {(p.balance ?? 0) > 0 && <InstallmentBadge status={(p.paid ?? 0) > 0 ? 'partial' : 'pending'} />}
+          {!!p.payStatus && <Badge status={p.payStatus === 'unpaid' ? 'overdue' : p.payStatus} label={PURCHASE_PAY_STATUS_LABELS[p.payStatus]} />}
+          {(p.balance ?? 0) > 0 && <Txt v="small">{fm(p.balance, p)} due</Txt>}
         </View>
       </Row>
     </Card>
@@ -87,10 +88,11 @@ export default function Purchases() {
   const { on } = useWorkspace();
   const [range, setRange] = useState<Range>('month');
   const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'' | PurchasePayStatus>('');
   const query = useDebounced(q);
   const dates = rangeDates(range);
   const summary = useApi<PurchaseSummary>(`/purchases/summary${qs(dates)}`);
-  const list = useApi<Purchase[]>(`/purchases${qs({ ...dates, q: query, limit: 100 })}`);
+  const list = useApi<Purchase[]>(`/purchases${qs({ ...dates, q: query, status: status || undefined, limit: 100 })}`);
   const s = summary.data;
   const money = (v: number) => fm(v, s);
   const businesses = useApi<BusinessProfile[]>('/businesses');
@@ -217,6 +219,7 @@ export default function Purchases() {
 
       <Section title="Purchase bills" action={(list.data ?? []).length > 0 && biz ? <Btn small kind="secondary" icon="print-outline" title="Print all" onPress={() => setViewer(true)} /> : undefined}>
         <SearchBar value={q} onChange={setQ} placeholder="Search supplier, item or bill no." />
+        <Chips<'' | PurchasePayStatus> value={status} onChange={setStatus} options={[{ value: '', label: 'All' }, ...PURCHASE_PAY_STATUSES.map((v) => ({ value: v, label: PURCHASE_PAY_STATUS_LABELS[v] }))]} />
         {(list.data ?? []).length === 0 && !list.loading && (
           <Empty icon="bag-handle-outline" title={q ? 'No purchases match' : 'No purchases in this period'} hint="Add a bill for anything you buy. Its total is taken from your cash or bank as money out." />
         )}

@@ -105,6 +105,10 @@ export interface PurchaseLine {
   unitPrice: number;
   amount: number;
 }
+export const PURCHASE_PAY_STATUSES = ['paid', 'unpaid', 'partially_paid', 'installments'] as const;
+export type PurchasePayStatus = (typeof PURCHASE_PAY_STATUSES)[number];
+export const PURCHASE_PAY_STATUS_LABELS: Record<PurchasePayStatus, string> = { paid: 'Paid', unpaid: 'Unpaid', partially_paid: 'Partially paid', installments: 'Installments' };
+
 export interface Purchase {
   id: string;
   number: string;
@@ -127,6 +131,10 @@ export interface Purchase {
   installments: PurchaseInstallment[];
   /** amount paid so far (money out); equals total when there is no plan */
   paid: number;
+  /** where payment stands: paid, unpaid, partially paid, or on a schedule of 2+ payments still due */
+  payStatus: PurchasePayStatus;
+  /** every payment made on this bill, oldest first */
+  payments: { date: string; amount: number }[];
   /** still owed to the supplier */
   balance: number;
   hasAttachment: boolean;
