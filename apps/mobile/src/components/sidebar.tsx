@@ -1,13 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native';
 import { useAuth, useTheme } from '@/lib/app-context';
 import { tr } from '@/lib/i18n';
 import type { ModuleKey, TermKey } from '@/lib/shared';
 import { local } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import { AnimatedMark } from './animated-mark';
+import { softInset, softShadow, useNavStyle } from './styles-kit';
 import { TypeSwitcher } from './type-switcher';
 import { Wordmark } from './logo';
 import type { IconName } from './ui';
@@ -108,13 +110,23 @@ export function Sidebar() {
   };
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
   const width = collapsed ? 76 : 248;
+  // the sidebar follows the bottom-bar style chosen in Settings (or matching the Home dashboard)
+  const [, look] = useNavStyle();
+  const glass = look === 'glass';
+  const fg = glass ? '#fff' : th.text;
+  const sub = glass ? 'rgba(255,255,255,0.74)' : th.sub;
+  const line = glass ? 'rgba(255,255,255,0.25)' : th.border;
+  const accent = glass ? '#fff' : look === 'floating' ? th.onPrimary : th.primary;
+  const activeBg = glass ? 'rgba(255,255,255,0.22)' : look === 'floating' ? th.primary : look === 'neumorph' ? th.bg : th.primarySoft;
+  const hoverBg = glass ? 'rgba(255,255,255,0.12)' : th.neutralSoft;
+  const activeExtra: ViewStyle = look === 'neumorph' ? ({ boxShadow: softInset(th) } as ViewStyle) : look === 'floating' ? ({ boxShadow: '0 6px 14px rgba(15,138,111,0.3)' } as ViewStyle) : {};
 
   return (
-    <View style={{ width, backgroundColor: th.card, borderRightWidth: 1, borderRightColor: th.border }}>
+    <Panel look={look} width={width}>
       <View style={{ height: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: collapsed ? 0 : 18, justifyContent: collapsed ? 'center' : 'flex-start' }}>
         <Pressable accessibilityRole="link" accessibilityLabel="Tijar home" onPress={() => router.navigate('/')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <AnimatedMark size={32} />
-          {!collapsed && <Wordmark height={18} onDark={th.dark} />}
+          {!collapsed && <Wordmark height={18} onDark={th.dark || glass} />}
         </Pressable>
       </View>
 
@@ -135,13 +147,13 @@ export function Sidebar() {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 8,
-              backgroundColor: th.primary,
+              backgroundColor: glass ? '#fff' : th.primary,
               opacity: pressed ? 0.85 : 1,
               transform: [{ translateY: hovered ? -1 : 0 }],
-              boxShadow: '0 6px 16px rgba(15,138,111,0.3)',
+              boxShadow: look === 'neumorph' ? softShadow(th, 5) : '0 6px 16px rgba(15,138,111,0.3)',
             }) as any}>
-            <Ionicons name="add" size={20} color={th.onPrimary} />
-            {!collapsed && <Text style={{ color: th.onPrimary, fontWeight: '800', fontSize: 15 }}>{tr(`New ${t('invoice')}`)}</Text>}
+            <Ionicons name="add" size={20} color={glass ? '#6D5DFC' : th.onPrimary} />
+            {!collapsed && <Text style={{ color: glass ? '#6D5DFC' : th.onPrimary, fontWeight: '800', fontSize: 15 }}>{tr(`New ${t('invoice')}`)}</Text>}
           </Pressable>
         </View>
       )}
@@ -153,9 +165,9 @@ export function Sidebar() {
           return (
             <View key={g.title} style={{ marginTop: 10 }}>
               {collapsed ? (
-                <View style={{ height: 1, backgroundColor: th.border, marginHorizontal: 12, marginBottom: 6 }} />
+                <View style={{ height: 1, backgroundColor: line, marginHorizontal: 12, marginBottom: 6 }} />
               ) : (
-                <Text style={{ color: th.sub, fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', paddingHorizontal: 12, marginBottom: 4 }}>{tr(g.title)}</Text>
+                <Text style={{ color: sub, fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', paddingHorizontal: 12, marginBottom: 4 }}>{tr(g.title)}</Text>
               )}
               {items.map((i) => {
                 const on = active(i.href);
@@ -171,15 +183,17 @@ export function Sidebar() {
                       alignItems: 'center',
                       gap: 12,
                       height: 40,
-                      borderRadius: 12,
+                      borderRadius: look === 'classic' ? 12 : 14,
                       paddingHorizontal: 12,
+                      marginVertical: look === 'classic' ? 0 : 1,
                       justifyContent: collapsed ? 'center' : 'flex-start',
-                      backgroundColor: on ? th.primarySoft : hovered ? th.neutralSoft : 'transparent',
+                      backgroundColor: on ? activeBg : hovered ? hoverBg : 'transparent',
+                      ...(on ? activeExtra : {}),
                     }) as any}>
-                    {on && <View style={{ position: 'absolute', left: 0, top: 9, bottom: 9, width: 3, borderRadius: 2, backgroundColor: th.primary }} />}
-                    <Ionicons name={(on ? i.icon.replace('-outline', '') : i.icon) as IconName} size={19} color={on ? th.primary : th.sub} />
+                    {on && look === 'classic' && <View style={{ position: 'absolute', left: 0, top: 9, bottom: 9, width: 3, borderRadius: 2, backgroundColor: th.primary }} />}
+                    <Ionicons name={(on ? i.icon.replace('-outline', '') : i.icon) as IconName} size={19} color={on ? accent : sub} />
                     {!collapsed && (
-                      <Text numberOfLines={1} style={{ flex: 1, color: on ? th.primary : th.text, fontWeight: on ? '800' : '600', fontSize: 14 }}>
+                      <Text numberOfLines={1} style={{ flex: 1, color: on ? accent : fg, fontWeight: on ? '800' : '600', fontSize: 14 }}>
                         {tr(i.title)}
                       </Text>
                     )}
@@ -191,23 +205,57 @@ export function Sidebar() {
         })}
       </ScrollView>
 
-      <View style={{ borderTopWidth: 1, borderTopColor: th.border, padding: 10, gap: 6 }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: line, padding: 10, gap: 6 }}>
         {!collapsed && user && (
           <Pressable accessibilityRole="link" onPress={() => router.navigate('/plan')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 6 }}>
             <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: th.primary, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ color: th.onPrimary, fontWeight: '900' }}>{(user.name || '?').trim().charAt(0).toUpperCase()}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color: th.text, fontWeight: '700', fontSize: 13 }}>{user.name}</Text>
-              <Text numberOfLines={1} style={{ color: th.sub, fontSize: 12 }}>{user.tenantName}</Text>
+              <Text numberOfLines={1} style={{ color: fg, fontWeight: '700', fontSize: 13 }}>{user.name}</Text>
+              <Text numberOfLines={1} style={{ color: sub, fontSize: 12 }}>{user.tenantName}</Text>
             </View>
           </Pressable>
         )}
         <Pressable accessibilityRole="button" accessibilityLabel={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onPress={toggle} style={{ height: 34, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: collapsed ? 'center' : 'flex-start', gap: 8, paddingHorizontal: 10 }}>
-          <Ionicons name={collapsed ? 'chevron-forward' : 'chevron-back'} size={18} color={th.sub} />
-          {!collapsed && <Text style={{ color: th.sub, fontWeight: '600', fontSize: 13 }}>{tr('Collapse')}</Text>}
+          <Ionicons name={collapsed ? 'chevron-forward' : 'chevron-back'} size={18} color={sub} />
+          {!collapsed && <Text style={{ color: sub, fontWeight: '600', fontSize: 13 }}>{tr('Collapse')}</Text>}
         </Pressable>
       </View>
+    </Panel>
+  );
+}
+
+/** The sidebar's frame: a plain edge for Classic, a floating rounded panel for the others. */
+function Panel({ look, width, children }: { look: string; width: number; children: React.ReactNode }) {
+  const th = useTheme();
+  if (look === 'classic') return <View style={{ width, backgroundColor: th.card, borderRightWidth: 1, borderRightColor: th.border }}>{children}</View>;
+  const box: ViewStyle = { flex: 1, borderRadius: 24, overflow: 'hidden' };
+  return (
+    <View style={{ width: width + 14, paddingVertical: 12, paddingLeft: 12, paddingRight: 2, backgroundColor: th.bg }}>
+      {look === 'glass' ? (
+        <View style={[{ flex: 1, borderRadius: 24 }, { boxShadow: '0 12px 30px rgba(109,93,252,0.35)' } as ViewStyle]}>
+          <LinearGradient colors={['#6D5DFC', '#A855F7', '#EC4899']} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} style={[box, { borderWidth: 1, borderColor: 'rgba(255,255,255,0.45)' }]}>
+            <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '40%', backgroundColor: 'rgba(255,255,255,0.10)' }} />
+            {children}
+          </LinearGradient>
+        </View>
+      ) : look === 'neumorph' ? (
+        <View style={[box, { backgroundColor: th.bg, overflow: 'visible', boxShadow: softShadow(th, 7) } as ViewStyle]}>{children}</View>
+      ) : (
+        <View
+          style={[
+            box,
+            {
+              backgroundColor: th.card,
+              borderWidth: look === 'dock' ? 1 : 0,
+              borderColor: th.border,
+              boxShadow: th.dark ? '0 10px 30px rgba(0,0,0,0.6)' : look === 'dock' ? '0 10px 30px rgba(16,32,80,0.12)' : '0 8px 24px rgba(16,32,80,0.18)',
+            } as ViewStyle,
+          ]}>
+          {children}
+        </View>
+      )}
     </View>
   );
 }
