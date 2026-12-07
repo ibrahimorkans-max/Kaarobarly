@@ -300,7 +300,7 @@ function parts(d: InvoiceDoc) {
   return {
     L: LABELS[d.docType ?? (i.docType === 'debit_note' ? 'debitNote' : 'invoice')],
     i, b, c, m, head, rows, sub, grand, paidRows, extras, bank, name, clientLines, issuerLines, logo, sig, contacts,
-    number: esc(i.number ?? 'DRAFT'),
+    number: esc(i.number ?? 'DRAFT') + ((i.version ?? 1) > 1 ? ` · Revised v${i.version}` : ''),
     status: STATUS[i.displayStatus] ?? '',
     terms: i.paymentTerms ? nl(i.paymentTerms) : '',
     // notes are printed once, in the Notes / Disclaimer section at the end

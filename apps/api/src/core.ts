@@ -321,6 +321,11 @@ create table if not exists pos_held (
   id text primary key, tenant_id text not null references tenant, name text not null, client_id text, lines text not null,
   bill_discount integer not null default 0, by_name text not null, created_at text not null
 );
+create table if not exists invoice_version (
+  id text primary key, tenant_id text not null, invoice_id text not null, version integer not null, snapshot text not null,
+  reason text not null default '', edited_by_name text not null default '', created_at text not null
+);
+create index if not exists invoice_version_inv on invoice_version (invoice_id, version);
 create table if not exists auth_code (
   id text primary key, user_id text not null, purpose text not null, channel text not null, target text not null,
   code_hash text not null, attempts integer not null default 0, expires_at text not null, used_at text, created_at text not null
@@ -398,6 +403,7 @@ create table if not exists alert_dismissal (
 
 /** Columns added after the first release, applied to older databases on start. */
 export const MIGRATIONS: [table: string, column: string, definition: string][] = [
+  ['invoice', 'version', 'integer not null default 1'],
   [
     "business",
     "invoice_template",

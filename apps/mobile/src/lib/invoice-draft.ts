@@ -41,6 +41,8 @@ export type PaymentMode = 'unpaid' | 'paid' | 'partial' | 'installments' | 'adva
 export interface InvoiceDraft {
   /** set when editing a draft that already exists on the server */
   id?: string;
+  /** the invoice number, when editing a final invoice */
+  number?: string;
   clientRequestId: string;
   businessId: string;
   clientId: string;
@@ -144,6 +146,7 @@ export function draftFromInvoice(i: Invoice): InvoiceDraft {
   return {
     ...emptyDraft(),
     id: i.id,
+    number: i.number ?? undefined,
     clientRequestId: i.clientRequestId ?? `inv-${newKey()}`,
     businessId: i.businessId,
     clientId: i.clientId,

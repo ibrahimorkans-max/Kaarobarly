@@ -48,6 +48,10 @@ export default function InvoiceDetail() {
   }
 
   const buildDoc = useCallback((paper: Paper, template: InvoiceTemplate) => (data ? invoiceHtml(data, paper, template) : ''), [data]);
+  // earlier versions of a revised invoice, and the one being viewed
+  const versions = useApi<{ version: number; reason: string; editedByName: string; replacedAt: string; invoice: Invoice }[]>((data?.invoice.version ?? 1) > 1 ? `/invoices/${id}/versions` : null);
+  const [oldView, setOldView] = useState<Invoice | null>(null);
+  const buildOld = useCallback((paper: Paper, template: InvoiceTemplate) => (data && oldView ? invoiceHtml({ ...data, invoice: oldView, payments: [] }, paper, template) : ''), [data, oldView]);
   const buildNote = useCallback((paper: Paper, template: InvoiceTemplate) => (data && noteView ? creditNoteHtml(noteView, data.client, data.business, paper, template) : ''), [data, noteView]);
   const docWord = i?.docType === 'debit_note' ? 'Debit note' : 'Invoice';
 
@@ -182,7 +186,36 @@ export default function InvoiceDetail() {
                 <Txt v="h">Preview & send</Txt>
                 <Txt v="sub">See the finished invoice, try another design, then export it as PDF, PNG or JPG or print it.</Txt>
                 <Btn icon="eye-outline" title="Preview invoice" onPress={() => setViewer(true)} />
+                {i.status === 'final' && can('invoices.revise') && (
+                  <Btn kind="secondary" icon="git-branch-outline" title="Edit invoice (new version)" onPress={() => router.push({ pathname: '/invoice/new', params: { id: i.id, revise: '1' } })} />
+                )}
               </Card>
+            )}
+
+            {(i.version ?? 1) > 1 && (
+              <Section title={`Versions (${i.version})`}>
+                <Card>
+                  <Row gap={10}>
+                    <Badge status="paid" label={`v${i.version} · current`} />
+                    <Txt style={{ flex: 1, fontWeight: '700' }}>{m(i.total)}</Txt>
+                  </Row>
+                  {(versions.data ?? []).map((v) => (
+                    <Row key={v.version} gap={10} style={{ paddingTop: 10, marginTop: 10, borderTopWidth: 1, borderColor: t.border }}>
+                      <View style={{ flex: 1 }}>
+                        <Txt style={{ fontWeight: '700' }}>
+                          v{v.version} · {fm(v.invoice.total, v.invoice)}
+                        </Txt>
+                        <Txt v="small">
+                          Replaced {fd(v.replacedAt.slice(0, 10))}
+                          {v.editedByName ? ` by ${v.editedByName}` : ''}
+                          {v.reason ? ` · ${v.reason}` : ''}
+                        </Txt>
+                      </View>
+                      <Btn small kind="secondary" icon="eye-outline" title="View" onPress={() => setOldView({ ...v.invoice, version: v.version })} />
+                    </Row>
+                  ))}
+                </Card>
+              </Section>
             )}
 
             {(i.installments.length > 0 || (i.status === 'final' && i.balance > 0)) && (
@@ -337,6 +370,7 @@ export default function InvoiceDetail() {
         />
       )}
 
+      {data && oldView && <DocumentViewer visible={!!oldView} onClose={() => setOldView(null)} title={`${oldView.number} · version ${oldView.version}`} fileName={`invoice-${oldView.number}-v${oldView.version}`} build={buildOld} template={data.business.invoiceTemplate} defaultPaper="A4" />}
       {data && noteView && <DocumentViewer visible={!!noteView} onClose={() => setNoteView(null)} title={`Credit note ${noteView.number}`} fileName={`credit-note-${noteView.number}`} build={buildNote} template={data.business.invoiceTemplate} defaultPaper="A5" />}
 
       <Sheet visible={!!credit} title="Credit note" onClose={() => setCredit(null)}>

@@ -368,6 +368,7 @@ export function mapInvoice(r: Row, installmentRows: Row[] = []): Invoice {
     paid: r.status === 'final' ? r.paid : 0,
     credited: r.status === 'final' ? (r.credited ?? 0) : 0,
     docType: r.doc_type ?? 'invoice',
+    version: r.version ?? 1,
     balance: r.status === 'final' ? r.total - r.paid : 0,
     createdAt: r.created_at,
     finalizedAt: r.finalized_at,
@@ -646,6 +647,56 @@ export function finalizeInvoice(db: Db, auth: AuthContext, id: string, overrideC
     db.audit(auth.tenantId, auth.userId, 'invoice.finalize', 'invoice', id, { total: inv.total });
     return getInvoice(db, auth.tenantId, id);
   });
+}
+
+export const reviseSchema = z.object({ reason: z.string().trim().max(300).default('') });
+
+/**
+ * Edit a final invoice. The invoice as it was is kept as version N, the edit becomes N+1.
+ * The number, business and client stay; payments stay allocated, so the new total cannot go below
+ * what was already paid (use a credit note or refund for that). Stock follows the new lines.
+ */
+export function reviseInvoice(db: Db, auth: AuthContext, id: string, body: InvoiceBody, reason: string): Invoice {
+  return db.tx(() => {
+    const row = ownedRow(db, 'invoice', auth.tenantId, id);
+    if (row.status !== 'final') throw new HttpError(409, row.status === 'draft' ? 'This is still a draft: edit it normally.' : 'A cancelled invoice cannot be edited.');
+    const before = getInvoice(db, auth.tenantId, id);
+    const fixed = { ...body, businessId: row.business_id, clientId: row.client_id };
+    const { totals, lines, fx } = computeFor(db, auth.tenantId, fixed);
+    assertFinalizable(fixed, totals.total);
+    const paid = db.get('select coalesce(sum(amount), 0) as s from payment_allocation where invoice_id = ? and tenant_id = ?', id, auth.tenantId)!.s;
+    if (totals.total < paid) throw new HttpError(422, `${before.number} already has ${paid / 10 ** fx.precision} paid against it, so its total cannot go below that. Record a credit note or refund instead.`);
+    const version = row.version ?? 1;
+    db.run(
+      'insert into invoice_version (id, tenant_id, invoice_id, version, snapshot, reason, edited_by_name, created_at) values (?,?,?,?,?,?,?,?)',
+      uid(), auth.tenantId, id, version, JSON.stringify(before), reason, auth.name ?? '', now(),
+    );
+    db.run(
+      `update invoice set issue_date=?, due_date=?, reference=?, billing_address=?, lines=?, charges=?, overall_discount_type=?, overall_discount_value=?, notes=?, payment_terms=?,
+        subtotal=?, item_discounts=?, overall_discount=?, taxable_amount=?, tax_amount=?, charges_total=?, rounding_adjustment=?, total=?, version=?, updated_at=?
+       where id=? and tenant_id=?`,
+      fixed.issueDate, fixed.dueDate, fixed.reference, fixed.billingAddress, JSON.stringify(lines), JSON.stringify(fixed.charges), fixed.overallDiscountType, fixed.overallDiscountValue, fixed.notes, fixed.paymentTerms,
+      totals.subtotal, totals.itemDiscounts, totals.overallDiscount, totals.taxableAmount, totals.taxAmount, totals.chargesTotal, totals.roundingAdjustment, totals.total, version + 1, now(),
+      id, auth.tenantId,
+    );
+    writeInstallments(db, auth.tenantId, id, fixed.installments);
+    if (fixed.custom !== undefined) db.run('update invoice set custom = ? where id = ?', JSON.stringify(cleanCustom(db, auth.tenantId, 'invoice', fixed.custom, true)), id);
+    postInvoice(db, auth, id); // stock moves follow the new lines
+    db.audit(auth.tenantId, auth.userId, 'invoice.revise', 'invoice', id, { number: before.number, version: version + 1, reason, from: before.total, to: totals.total });
+    return getInvoice(db, auth.tenantId, id);
+  });
+}
+
+/** Every earlier version of an invoice, newest first, as it looked then. */
+export function invoiceVersions(db: Db, tenantId: string, id: string) {
+  ownedRow(db, 'invoice', tenantId, id);
+  return db.all('select * from invoice_version where invoice_id = ? and tenant_id = ? order by version desc', id, tenantId).map((r) => ({
+    version: r.version as number,
+    reason: r.reason as string,
+    editedByName: r.edited_by_name as string,
+    replacedAt: r.created_at as string,
+    invoice: JSON.parse(r.snapshot) as Invoice,
+  }));
 }
 
 /** Cancel an invoice. Money already allocated to it is released back to the client as credit. */

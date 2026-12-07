@@ -531,6 +531,14 @@ export function registerRoutes(app: AppLike, db: Db) {
     res.json(d.updateDraft(db, req.auth, String(req.params.id), body, can(req, 'payments.verify')));
   });
 
+  // edit a final invoice: the old one is kept as a version
+  app.put('/invoices/:id/revise', need('invoices.revise'), (req: Req, res: Res) => {
+    const body = d.invoiceSchema.parse(req.body);
+    const { reason } = d.reviseSchema.parse(req.body ?? {});
+    res.json(d.reviseInvoice(db, req.auth, String(req.params.id), body, reason));
+  });
+  app.get('/invoices/:id/versions', need('invoices.view'), (req: Req, res: Res) => res.json(d.invoiceVersions(db, T(req), String(req.params.id))));
+
   app.post('/invoices/:id/finalize', need('invoices.finalize'), (req: Req, res: Res) => {
     assertLimit(db, T(req), 'invoice');
     const { overrideCreditLimit } = z.object({ overrideCreditLimit: z.boolean().default(false) }).parse(req.body ?? {});

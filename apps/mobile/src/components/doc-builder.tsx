@@ -84,9 +84,12 @@ export default function DocBuilder({ kind = 'invoice' }: { kind?: BuilderKind })
   const t = useTheme();
   const toast = useToast();
   const { can } = useAuth();
-  const { id, clientId: presetClient, docType: presetType, reference: presetRef } = useLocalSearchParams<{ id?: string; clientId?: string; docType?: string; reference?: string }>();
+  const { id, clientId: presetClient, docType: presetType, reference: presetRef, revise: reviseParam } = useLocalSearchParams<{ id?: string; clientId?: string; docType?: string; reference?: string; revise?: string }>();
   const debitNote = kind === 'invoice' && presetType === 'debit_note';
-  const storageKey = kind === 'invoice' ? `kaarobarly.draft.${id ?? (debitNote ? 'new-debit' : 'new')}` : `kaarobarly.${kind}.${id ?? 'new'}`;
+  /** editing a final invoice: saving keeps the old one as a version */
+  const revise = kind === 'invoice' && !!id && reviseParam === '1';
+  const [reviseReason, setReviseReason] = useState('');
+  const storageKey = revise ? `kaarobarly.revise.${id}` : kind === 'invoice' ? `kaarobarly.draft.${id ?? (debitNote ? 'new-debit' : 'new')}` : `kaarobarly.${kind}.${id ?? 'new'}`;
   const flow = FLOW[kind];
   const STEPS = flow.map((x) => STEP_DEFS[x]);
   const at = (x: StepId) => flow.indexOf(x);
@@ -277,6 +280,21 @@ export default function DocBuilder({ kind = 'invoice' }: { kind?: BuilderKind })
 
   async function save(finalize: boolean) {
     if (!draft) return;
+    if (revise) {
+      if (!validate(flow.length - 1)) return;
+      if (!(await confirm('Save as a new version?', `${draft.number ?? 'This invoice'} keeps its number. The current version is kept in its history, and stock follows the new items.`, 'Save version'))) return;
+      setSaving('final');
+      try {
+        const inv = await api<Invoice>(`/invoices/${draft.id}/revise`, { method: 'PUT', body: { ...draftToBody({ ...draft, paymentMode: 'unpaid' }, business, true), reason: reviseReason.trim() } });
+        await done(`${inv.number} saved as version ${inv.version ?? 2}`);
+        router.replace({ pathname: '/invoice/[id]', params: { id: inv.id } });
+      } catch (e: any) {
+        toast(e.message, 'error');
+      } finally {
+        setSaving('');
+      }
+      return;
+    }
     if (finalize || kind !== 'invoice' ? !validate(flow.length - 1) : !validate(0)) return;
     if (kind === 'invoice' && finalize) {
       const what = payNow > 0 ? `finalize this invoice and record a payment of ${money(payNow)}` : 'finalize this invoice';
@@ -809,7 +827,7 @@ export default function DocBuilder({ kind = 'invoice' }: { kind?: BuilderKind })
         <Txt style={{ fontWeight: '700' }}>{client?.name ?? draft.clientName}</Txt>
         {!!draft.billingAddress && <Txt v="small">{draft.billingAddress}</Txt>}
         <View style={{ height: 6 }} />
-        {kind === 'invoice' && <KV k="Invoice number" v="Assigned when finalized" />}
+        {kind === 'invoice' && <KV k="Invoice number" v={revise && draft.number ? `${draft.number} (new version)` : 'Assigned when finalized'} />}
         {kind === 'quote' && <KV k="Quotation number" v="Assigned when saved" />}
         {kind === 'recurring' ? (
           <>
@@ -868,7 +886,14 @@ export default function DocBuilder({ kind = 'invoice' }: { kind?: BuilderKind })
           This invoice takes {client?.name} over their credit limit of {fm(client!.creditLimit, business)}. {can('invoices.approve') ? 'You can approve it when saving.' : 'Save it as a draft for a manager to approve.'}
         </Notice>
       )}
-      {kind === 'invoice' && (
+      {revise && (
+        <>
+          <Notice>You are editing a final invoice. Saving makes a new version; the current one stays in its history.</Notice>
+          <Field label="Reason for the change (optional)" value={reviseReason} onChangeText={setReviseReason} placeholder="e.g. Client added SEO" />
+          <Btn icon="git-branch-outline" title="Save new version" onPress={() => save(true)} loading={saving === 'final'} disabled={!!saving} />
+        </>
+      )}
+      {kind === 'invoice' && !revise && (
         <>
           <Notice>Nothing is issued until you choose Save as Final. The invoice number is assigned at that moment.</Notice>
           {can('invoices.finalize') ? (
@@ -906,12 +931,12 @@ export default function DocBuilder({ kind = 'invoice' }: { kind?: BuilderKind })
             {step < STEPS.length - 1 ? (
               <Btn title="Next" onPress={next} style={{ flex: 2 }} />
             ) : (
-              <Btn kind="secondary" title={kind === 'recurring' ? 'Save schedule' : 'Save Draft'} onPress={() => save(false)} loading={saving === 'draft'} disabled={!!saving} style={{ flex: 2 }} />
+              <Btn kind="secondary" title={revise ? 'Save new version' : kind === 'recurring' ? 'Save schedule' : 'Save Draft'} onPress={() => save(revise)} loading={saving === (revise ? 'final' : 'draft')} disabled={!!saving} style={{ flex: 2 }} />
             )}
           </Row>
         </>
       }>
-      <Stack.Screen options={{ title: draft?.docType === 'debit_note' ? (id ? 'Edit debit note' : 'New debit note') : TITLES[kind][id ? 1 : 0] }} />
+      <Stack.Screen options={{ title: revise ? `Edit ${draft?.number ?? 'invoice'} · new version` : draft?.docType === 'debit_note' ? (id ? 'Edit debit note' : 'New debit note') : TITLES[kind][id ? 1 : 0] }} />
       <Stepper steps={STEPS} step={step} onStepPress={(i) => (i <= step || validate(i - 1)) && setStep(i)} />
 
       <StepSlide key={step} direction={direction}>

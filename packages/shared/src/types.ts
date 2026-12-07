@@ -23,6 +23,8 @@ export const PERMISSIONS = [
   'invoices.finalize',
   'invoices.approve',
   'invoices.cancel',
+  /** edit a final invoice; the old one is kept as a version */
+  'invoices.revise',
   'payments.record',
   'payments.verify',
   'payments.refund',
@@ -372,6 +374,8 @@ export interface InvoiceInput {
   custom?: CustomValues;
   /** 'debit_note' for extra charges on an earlier invoice (numbered DN-) */
   docType?: 'invoice' | 'debit_note';
+  /** 1 for the first final version; goes up each time a final invoice is revised */
+  version?: number;
 }
 
 export interface Invoice extends InvoiceInput {
