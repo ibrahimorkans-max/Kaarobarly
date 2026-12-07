@@ -1,22 +1,24 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Switch, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, Switch, View, useWindowDimensions } from 'react-native';
 import { DocumentViewer } from '@/components/doc-viewer';
 import { BarcodeScanner } from '@/components/scanner';
 import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, KV, Loader, Notice, Row, Screen, SearchBar, Select, Sheet, Txt, dt, fm, todayStr } from '@/components/ui';
-import { api, useApi } from '@/lib/api';
+import { ApiError, api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { newKey } from '@/lib/invoice-draft';
 import { posReceiptHtml, printDoc, type Paper } from '@/lib/pdf';
 import { local } from '@/lib/storage';
-import { POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
+import { DISCOUNT_REASONS, PRICE_LIST_LABELS, packUnitPrice, unitPriceFor, type PackUnit, type PosLimits, POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
-import { receiptEscPos } from '@/lib/escpos';
+import { drawerEscPos, receiptEscPos } from '@/lib/escpos';
 import { getPrinters, sendBytes, type PrinterSettings } from '@/lib/printer';
 
 interface CartLine extends PosLine {
   key: string;
+  /** priced from the catalogue (list, tiers, sale price): re-priced when the qty or customer changes */
+  auto?: boolean;
   /** a line of a table order: its index there, and whether it is left for a later bill (split) */
   orderIdx?: number;
   later?: boolean;
@@ -48,6 +50,8 @@ interface CounterSettings {
 }
 const COUNTER_KEY = 'tijar.posCounter';
 const COUNTER_DEFAULTS: CounterSettings = { autoPrint: true, copies: 1, drawer: true, changeSecs: 3 };
+const ORDER_TYPES = ['Walk-in', 'Takeaway', 'Pickup', 'Drive-thru', 'Delivery'] as const;
+type Sale = { invoice: Invoice; payments: Payment[]; change: number };
 
 /** Shop-scale labels: 2 + item code, then 5 digits of weight in grams (EAN-13, prefixes 20–29). */
 function scaleLabel(code: string): { itemCode: string; grams: number } | null {
@@ -95,6 +99,18 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const [printers, setPrinters] = useState<PrinterSettings>({});
   const [counter, setCounter] = useState<CounterSettings>(COUNTER_DEFAULTS);
   const [paid, setPaid] = useState<{ number: string; total: number; change: number } | null>(null);
+  const limitsQ = useApi<PosLimits & { mine: { discountBp: number; refundMax: number }; hasPin: boolean }>('/pos/limits');
+  // variants and packs: which product's choices are open
+  const [pick, setPick] = useState<Service | null>(null);
+  // a line's note or serial number being typed
+  const [noteFor, setNoteFor] = useState<{ key: string; serial: boolean; text: string } | null>(null);
+  const [reason, setReason] = useState('');
+  const [orderType, setOrderType] = useState('');
+  const [delivery, setDelivery] = useState('');
+  // a manager's PIN for what the cashier may not do alone; the sale is retried with it
+  const [approval, setApproval] = useState<{ why: string; pin: string; retry: (pin: string) => void } | null>(null);
+  const [drawerReason, setDrawerReason] = useState<string | null>(null);
+  const [last, setLast] = useState<Sale | null>(null);
   useEffect(() => {
     void getPrinters().then(setPrinters);
     void local.get<Partial<CounterSettings>>(COUNTER_KEY).then((c) => c && setCounter({ ...COUNTER_DEFAULTS, ...c }));
@@ -150,10 +166,13 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const business = businesses.data?.find((b) => b.id === shift?.businessId) ?? businesses.data?.[0];
   const precision = business?.currencyPrecision ?? 2;
   const m = (v: number) => fm(v, business);
-  const active = (items.data ?? []).filter((s) => s.status === 'active');
+  const all = (items.data ?? []).filter((s) => s.status === 'active');
+  // variants sit under their product on the grid; a barcode still finds the exact variant
+  const active = all.filter((s) => !s.parentId);
+  const variantsOf = (id: string) => all.filter((s) => s.parentId === id);
   const cats = [...new Set(active.map((s) => s.category).filter(Boolean))].slice(0, 12);
   const needle = q.trim().toLowerCase();
-  const shown = active.filter((s) => (!cat || s.category === cat) && (!needle || `${s.name} ${s.sku} ${s.barcode}`.toLowerCase().includes(needle)));
+  const shown = active.filter((s) => (cat === '★' ? s.favourite : !cat || s.category === cat) && (!needle || `${s.name} ${s.nameUr} ${s.sku} ${s.barcode} ${variantsOf(s.id).map((v) => `${v.variantLabel} ${v.barcode}`).join(' ')}`.toLowerCase().includes(needle)));
   const cols = width >= 900 ? 4 : width >= 600 ? 3 : 2;
 
   // totals the same way the server will: item offers, then bill discounts, service charge and tip, then tax
@@ -177,7 +196,9 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const serviceCharge = Math.round((Math.max(afterLines - billDiscount - promoBill - memberOff, 0) * serviceBp) / 10_000);
   const tipAmt = tip.trim() ? (parseMoney(tip, precision) ?? 0) : 0;
   const allBillOff = Math.min(billDiscount + promoBill + memberOff + pointsOff + giftOff, afterLines + serviceCharge + tipAmt);
+  const deliveryAmt = orderType === 'Delivery' && delivery.trim() ? (parseMoney(delivery, precision) ?? 0) : 0;
   const extraLines: PosLine[] = [
+    ...(deliveryAmt ? [{ serviceId: null, name: 'Delivery charge', qty: 1000, unit: '', unitPrice: deliveryAmt, discountType: 'fixed' as const, discountValue: 0, taxRateBp: 0 }] : []),
     ...(serviceCharge ? [{ serviceId: null, name: 'Service charge', qty: 1000, unit: '', unitPrice: serviceCharge, discountType: 'fixed' as const, discountValue: 0, taxRateBp: 0 }] : []),
     ...(tipAmt ? [{ serviceId: null, name: 'Tip', qty: 1000, unit: '', unitPrice: tipAmt, discountType: 'fixed' as const, discountValue: 0, taxRateBp: 0 }] : []),
   ];
@@ -209,26 +230,57 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const given = cashGiven.trim() ? (parseMoney(cashGiven, precision) ?? 0) : 0;
   const change = given > cashAmount ? given - cashAmount : 0;
 
-  const add = useCallback((s: Service, qty = 1000) => {
-    if (s.onHand !== undefined && s.onHand - qty < 0) toast(`${s.name}: only ${qtyToString(Math.max(s.onHand, 0))} in stock`, 'error');
+  const client = (clients.data ?? []).find((c) => c.id === clientId);
+  const list = client?.priceList || '';
+  /** the catalogue price for this customer's list, quantity and today */
+  const priceOf = useCallback((serviceId: string | null, qty: number, fallback: number) => {
+    const s = serviceId ? all.find((x) => x.id === serviceId) : null;
+    return s ? unitPriceFor(s, { list, qty }) : fallback;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.data, list]);
+  // a customer on the wholesale or member list: re-price what is already in the bill
+  useEffect(() => {
+    setCart((c) => c.map((l) => (l.auto ? { ...l, unitPrice: priceOf(l.serviceId, l.qty, l.unitPrice) } : l)));
+  }, [priceOf]);
+
+  const add = useCallback((s: Service, qty = 1000, pack?: PackUnit, skipChoice = false) => {
+    // a product with variants or packs asks which one first
+    if (!skipChoice && !pack && (variantsOf(s.id).length || s.packs.length)) return setPick(s);
+    const units = pack ? pack.qty : qty;
+    if (s.onHand !== undefined && s.onHand - units < 0) toast(`${s.name}: only ${qtyToString(Math.max(s.onHand, 0))} in stock`, 'error');
+    const name = [s.name, s.variantLabel, pack?.unit].filter(Boolean).join(' · ');
+    const key = newKey();
+    // serial-tracked items are one per line, each with its own number
+    if (s.trackSerial) {
+      setCart((c) => [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, description: '', auto: !pack }]);
+      return setNoteFor({ key, serial: true, text: '' });
+    }
     setCart((c) => {
-      const i = c.findIndex((l) => l.serviceId === s.id && l.unitPrice === s.defaultPrice);
-      if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: l.qty + qty } : l));
-      return [...c, { key: newKey(), serviceId: s.id, name: s.name, qty, unit: s.unit, unitPrice: s.defaultPrice, discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp }];
+      const i = c.findIndex((l) => l.serviceId === s.id && l.name === name && !l.description);
+      if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: l.qty + units, unitPrice: l.auto ? priceOf(s.id, l.qty + units, l.unitPrice) : l.unitPrice } : l));
+      return [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, auto: !pack }];
     });
-  }, [toast]);
+    if (s.upsell.length) {
+      const extra = s.upsell.map((id) => all.find((x) => x.id === id)?.name).filter(Boolean);
+      if (extra.length) toast(`Customers also buy: ${extra.join(', ')}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toast, items.data, list, priceOf]);
 
   const onCode = (code: string) => {
-    const exact = active.find((s) => s.barcode === code || s.sku === code);
-    if (exact) return add(exact);
+    const exact = all.find((s) => s.barcode === code || s.sku === code);
+    if (exact) {
+      const parent = exact.parentId ? all.find((p) => p.id === exact.parentId) : null;
+      return add(parent ? { ...exact, name: parent.name } : exact, 1000, undefined, true);
+    }
     const scale = scaleLabel(code);
-    const weighed = scale && active.find((s) => s.barcode === scale.itemCode || s.sku === scale.itemCode);
+    const weighed = scale && all.find((s) => s.barcode === scale.itemCode || s.sku === scale.itemCode);
     if (weighed && scale) return add(weighed, scale.grams);
     toast(`No item has barcode ${code}`, 'error');
     setUnknown(code);
   };
 
-  const setQty = (key: string, qty: number) => setCart((c) => (qty <= 0 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, qty } : l))));
+  const setQty = (key: string, qty: number) => setCart((c) => (qty <= 0 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, qty, unitPrice: l.auto ? priceOf(l.serviceId, qty, l.unitPrice) : l.unitPrice } : l))));
   const reset = () => {
     setCart([]);
     setClientId(null);
@@ -244,6 +296,9 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     setServiceBp(0);
     setPreview(null);
     setOrder(null);
+    setReason('');
+    setOrderType('');
+    setDelivery('');
     requestId.current = `pos-${newKey()}`;
     if (orderId) router.setParams({ orderId: '' });
   };
@@ -297,8 +352,12 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     setSheet('pay');
   }
 
-  async function complete(direct?: { tender: PosTender; amount: number }[]) {
+  async function complete(direct?: { tender: PosTender; amount: number }[], approvalPin?: string) {
     if (!shift) return;
+    if (billDiscount > 0 && limitsQ.data?.requireReason && !reason) {
+      setSheet('cart');
+      return toast('Choose a reason for the discount', 'error');
+    }
     if (!direct && remaining !== 0) return toast(remaining > 0 ? `${m(remaining)} still to pay` : `Payments are ${m(-remaining)} more than the bill`, 'error');
     if (!direct && given && given < cashAmount) return toast('Cash given is less than the cash part', 'error');
     setBusy('pay');
@@ -308,7 +367,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           shiftId: shift.id,
           clientId,
           heldId,
-          lines: paying.map(({ key: _k, orderIdx: _o, later: _l, ...l }) => l),
+          lines: paying.map(({ key: _k, orderIdx: _o, later: _l, auto: _a, ...l }) => l),
           billDiscountType: 'fixed',
           billDiscountValue: billDiscount,
           coupon,
@@ -316,6 +375,10 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           giftCards: gifts,
           serviceChargeBp: serviceBp,
           tip: tipAmt,
+          discountReason: billDiscount > 0 ? reason : '',
+          orderType: orderType && orderType !== 'Walk-in' ? orderType : '',
+          extraCharge: deliveryAmt ? { name: 'Delivery charge', amount: deliveryAmt } : null,
+          approvalPin,
           tableOrderId: order?.id ?? null,
           settleLines: order ? paying.map((l) => l.orderIdx).filter((x): x is number => x !== undefined) : undefined,
           tenders: direct ?? tenders.map((x) => ({ tender: x.tender, amount: parseMoney(x.amount || '0', precision) ?? 0 })).filter((x) => x.amount > 0),
@@ -325,6 +388,8 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
       });
       const detail = await api<{ payments: Payment[] }>(`/invoices/${r.invoice.id}`).catch(() => ({ payments: [] as Payment[] }));
       const sale = { invoice: r.invoice, payments: detail.payments, change: r.change };
+      setLast(sale);
+      setApproval(null);
       const cashSale = (direct ?? tenders).some((x) => x.tender === 'cash');
       if (counter.autoPrint) {
         void printSlip(sale, cashSale);
@@ -338,16 +403,58 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
       items.reload();
       held.reload();
     } catch (e: any) {
-      toast(e.message, 'error');
+      // a manager types their PIN on this device, and the same sale goes through
+      if (e instanceof ApiError && e.needsApproval) setApproval({ why: e.message, pin: '', retry: (pin) => complete(direct, pin) });
+      else toast(e.message, 'error');
     } finally {
       setBusy('');
     }
   }
 
+  /** Print the last sale again, marked DUPLICATE; every reprint is logged. */
+  async function reprint() {
+    if (!last || !shift) return;
+    await api(`/pos/shifts/${shift.id}/events`, { body: { kind: 'reprint', ref: last.invoice.number ?? '' } }).catch(() => {});
+    if (printers.receipt && business) await sendBytes(printers.receipt.address, receiptEscPos({ ...last, business, cashier: user?.name, duplicate: true }, printers.receipt.widthMm, false)).catch((e) => toast(e.message, 'error'));
+    else if (business) await printDoc(posReceiptHtml({ ...last, business, cashier: user?.name, duplicate: true }, 'thermal'), 'thermal').catch((e) => toast(e.message, 'error'));
+  }
+  /** Open the drawer without a sale (change for a big note…); the reason goes in the shift log. */
+  async function noSale() {
+    if (!shift || !drawerReason?.trim()) return;
+    try {
+      await api(`/pos/shifts/${shift.id}/events`, { body: { kind: 'no_sale', reason: drawerReason.trim() } });
+      if (printers.receipt) {
+        await sendBytes(printers.receipt.address, drawerEscPos(printers.receipt.widthMm));
+      }
+      toast('Drawer opened · logged');
+      setDrawerReason(null);
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  }
+
+  // keyboard at a desktop till: F2 search, F4 cash, F8 park, F9 charge, Esc closes
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e: KeyboardEvent) => {
+    if (e.key === 'F4' && cart.length && total > 0) complete([{ tender: 'cash', amount: total }]);
+    else if (e.key === 'F9' && cart.length) startPay();
+    else if (e.key === 'F8' && cart.length) void hold();
+    else if (e.key === 'F2') (document.querySelector('input[placeholder^="Search name"]') as HTMLInputElement | null)?.focus();
+    else if (e.key === 'Escape') setSheet('');
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const h = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
   async function hold() {
     if (!cart.length) return;
     try {
-      await api('/pos/held', { body: { clientId, billDiscount, lines: cart.map(({ key: _k, ...l }) => l) } });
+      await api('/pos/held', { body: { clientId, billDiscount, lines: cart.map(({ key: _k, auto: _a, ...l }) => l) } });
       toast('Bill parked');
       reset();
       setSheet('');
@@ -365,7 +472,6 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   }
 
   const buildReceipt = useCallback((paper: Paper) => (done && business ? posReceiptHtml({ invoice: done.invoice, payments: done.payments, business, change: done.change, cashier: user?.name }, paper) : ''), [done, business, user]);
-  const client = (clients.data ?? []).find((c) => c.id === clientId);
 
   if (!can('pos.sell'))
     return (
@@ -428,6 +534,8 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
         </Pressable>
         <Row gap={8}>
           {(held.data?.length ?? 0) > 0 && <IconBtn icon="pause-circle-outline" label={`Parked bills (${held.data!.length})`} onPress={() => setSheet('held')} />}
+          {!!last && <IconBtn icon="copy-outline" label={`Reprint ${last.invoice.number ?? 'last sale'} (duplicate)`} onPress={reprint} />}
+          <IconBtn icon="file-tray-outline" label="Open drawer (no sale)" onPress={() => setDrawerReason('')} />
           <IconBtn icon="return-down-back-outline" label="Returns" onPress={() => router.push('/pos/returns')} />
           <IconBtn icon="settings-outline" label="Counter settings" onPress={() => setSheet('counter')} />
         </Row>
@@ -450,14 +558,15 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           )}
         </Notice>
       )}
-      {cats.length > 1 && <Chips value={cat} onChange={setCat} options={[{ value: '', label: 'All' }, ...cats.map((c) => ({ value: c, label: c }))]} />}
+      {(cats.length > 1 || active.some((s) => s.favourite)) && <Chips value={cat} onChange={setCat} options={[{ value: '', label: 'All' }, ...(active.some((s) => s.favourite) ? [{ value: '★', label: '★ Favourites' }] : []), ...cats.map((c) => ({ value: c, label: c }))]} />}
       <Loader loading={items.loading && !items.data} error={items.data ? '' : items.error} onRetry={items.reload}>
         {shown.length === 0 ? (
           <Empty icon="pricetags-outline" title={active.length ? 'Nothing matches' : 'No products yet'} hint={active.length ? undefined : 'Add products with prices (and barcodes) in your catalogue.'} action={!active.length ? <Btn small title="Open catalogue" onPress={() => router.push('/services')} /> : undefined} />
         ) : (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             {shown.map((s) => {
-              const inCart = cart.filter((l) => l.serviceId === s.id).reduce((a, l) => a + l.qty, 0);
+              const kids = variantsOf(s.id);
+              const inCart = cart.filter((l) => l.serviceId === s.id || kids.some((k) => k.id === l.serviceId)).reduce((a, l) => a + l.qty, 0);
               const out = s.onHand !== undefined && s.onHand <= 0;
               return (
                 <Pressable
@@ -470,10 +579,13 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
                     <Txt style={{ fontSize: 26, fontWeight: '800', color: th.primary }}>{s.name.slice(0, 1).toUpperCase()}</Txt>
                   </View>
                   <Txt numberOfLines={2} style={{ fontWeight: '700', minHeight: 40 }}>
+                    {s.favourite ? '★ ' : ''}
                     {s.name}
+                    {s.nameUr ? `\n${s.nameUr}` : ''}
                   </Txt>
+                  {(kids.length > 0 || s.packs.length > 0) && <Txt v="small">{[kids.length ? `${kids.length} ${kids.length === 1 ? "variant" : "variants"}` : '', ...s.packs.map((p) => p.unit)].filter(Boolean).join(' · ')}</Txt>}
                   <Row style={{ justifyContent: 'space-between' }}>
-                    <Txt style={{ fontWeight: '800', color: th.primary }}>{m(s.defaultPrice)}</Txt>
+                    <Txt style={{ fontWeight: '800', color: th.primary }}>{m(unitPriceFor(s, { list }))}</Txt>
                     {inCart > 0 ? <Badge status="unpaid" label={`×${qtyToString(inCart)}`} /> : s.onHand !== undefined ? <Txt v="small" color={out ? th.danger : undefined}>{out ? 'Out' : qtyToString(s.onHand)}</Txt> : null}
                   </Row>
                 </Pressable>
@@ -491,12 +603,15 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
         {cart.map((l) => (
           <Row key={l.key} style={{ alignItems: 'center', opacity: l.later ? 0.45 : 1 }}>
             {l.orderIdx !== undefined && <IconBtn icon={l.later ? 'time' : 'time-outline'} label={l.later ? `Pay ${l.name} now` : `Pay ${l.name} later`} onPress={() => setCart((c) => c.map((x) => (x.key === l.key ? { ...x, later: !x.later } : x)))} />}
-            <View style={{ flex: 1 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Note for ${l.name}`} style={{ flex: 1 }} onPress={() => setNoteFor({ key: l.key, serial: !!all.find((s) => s.id === l.serviceId)?.trackSerial, text: l.description ?? '' })}>
               <Txt style={{ fontWeight: '700' }}>{l.name}</Txt>
               <Txt v="small">
                 {m(l.unitPrice)} {l.unit ? `/ ${l.unit}` : ''}
               </Txt>
-            </View>
+              <Txt v="small" color={l.description ? th.text : th.primary}>
+                {l.description ? `📝 ${l.description}` : '+ note'}
+              </Txt>
+            </Pressable>
             <IconBtn icon="remove" label={`Less ${l.name}`} onPress={() => setQty(l.key, l.qty - 1000)} />
             <Txt style={{ minWidth: 34, textAlign: 'center', fontWeight: '800' }}>{qtyToString(l.qty)}</Txt>
             <IconBtn icon="add" label={`More ${l.name}`} onPress={() => setQty(l.key, l.qty + 1000)} />
@@ -505,6 +620,20 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
         ))}
         <Select<Client> label="Customer (optional)" value={client?.name ?? ''} placeholder="Walk-in customer" items={(clients.data ?? []).filter((c) => c.category !== 'Walk-in')} getKey={(c) => c.id} getLabel={(c) => c.name} getSub={(c) => c.phone} onSelect={(c) => setClientId(c.id)} />
         {!!clientId && <Btn small kind="ghost" title="Back to walk-in" onPress={() => setClientId(null)} />}
+        {!!client && (
+          <Txt v="small">
+            {client.priceList && client.priceList !== 'retail' ? `${PRICE_LIST_LABELS[client.priceList]} prices · ` : ''}
+            {client.outstanding ? `Owes ${m(client.outstanding)}` : 'Nothing owed'}
+            {client.creditLimit ? ` · limit ${m(client.creditLimit)}` : ''}
+          </Txt>
+        )}
+        {!order && (
+          <>
+            <Txt v="label">Order type</Txt>
+            <Chips value={orderType || 'Walk-in'} onChange={setOrderType} options={ORDER_TYPES.map((t) => ({ value: t, label: t }))} />
+            {orderType === 'Delivery' && <Field label="Delivery charge" money value={delivery} onChangeText={setDelivery} placeholder="0" />}
+          </>
+        )}
         {on('loyalty') && (
           <>
             <Row style={{ alignItems: 'flex-end' }}>
@@ -534,7 +663,13 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
             <Field label="Tip (optional)" money value={tip} onChangeText={setTip} placeholder="0" />
           </>
         )}
-        <Field label="Bill discount (amount)" money value={discount} onChangeText={setDiscount} placeholder="0" hint={can('pos.manage') ? undefined : 'Up to 10% without a manager'} />
+        <Field label="Bill discount (amount)" money value={discount} onChangeText={setDiscount} placeholder="0" hint={limitsQ.data && limitsQ.data.mine.discountBp < 10_000 ? `Up to ${limitsQ.data.mine.discountBp / 100}% without a manager` : undefined} />
+        {billDiscount > 0 && (
+          <>
+            <Txt v="label">Reason{limitsQ.data?.requireReason ? '' : ' (optional)'}</Txt>
+            <Chips value={reason} onChange={setReason} options={DISCOUNT_REASONS.map((r) => ({ value: r, label: r }))} />
+          </>
+        )}
         <KV k="Sub total" v={m(subtotal)} />
         {(preview?.applied ?? []).map((p) => (
           <KV key={p.promotionId} k={p.name} v={`− ${m(p.amount)}`} color={th.success} />
@@ -552,6 +687,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
         ))}
         {billDiscount > 0 && <KV k="Discount" v={`− ${m(billDiscount)}`} />}
         {serviceCharge > 0 && <KV k={`Service charge ${serviceBp / 100}%`} v={m(serviceCharge)} />}
+        {deliveryAmt > 0 && <KV k="Delivery charge" v={m(deliveryAmt)} />}
         {tipAmt > 0 && <KV k="Tip" v={m(tipAmt)} />}
         {totals.taxAmount > 0 && <KV k="Tax" v={m(totals.taxAmount)} />}
         <KV k="Total" v={m(total)} bold />
@@ -577,6 +713,25 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           ))}
         </Row>
         {!clientId && <Txt v="small">For udhaar, choose the customer in the bill first.</Txt>}
+        {total > 0 && (
+          <>
+            <Txt v="label">Split equally</Txt>
+            <Row gap={6}>
+              {[2, 3, 4].map((n) => (
+                <Btn
+                  key={n}
+                  small
+                  kind="secondary"
+                  title={`${n} ways`}
+                  onPress={() => {
+                    const share = Math.floor(total / n);
+                    setTenders(Array.from({ length: n }, (_, i) => ({ key: newKey(), tender: i === 0 ? 'cash' : 'card', amount: moneyToInput(i === n - 1 ? total - share * (n - 1) : share, precision) })));
+                  }}
+                />
+              ))}
+            </Row>
+          </>
+        )}
         {on('loyalty') && (
           <Row style={{ alignItems: 'flex-end' }}>
             <Field style={{ flex: 1 }} label="Gift card code" value={giftCode} onChangeText={setGiftCode} autoCapitalize="characters" />
@@ -641,6 +796,75 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           </Row>
         )}
         <Btn kind="secondary" icon="print-outline" title="Printers" onPress={() => { setSheet(''); router.push('/printers'); }} />
+        <Btn kind="secondary" icon="shield-outline" title="Counter rules and manager PIN" onPress={() => { setSheet(''); router.push('/pos/rules'); }} />
+        {Platform.OS === 'web' && <Txt v="small">Keyboard: F2 search · F4 cash · F8 park · F9 charge · Esc close</Txt>}
+      </Sheet>
+
+      <Sheet visible={!!pick} title={pick?.name ?? ''} onClose={() => setPick(null)}>
+        {pick && (
+          <View style={{ gap: 8 }}>
+            {/* the product itself (single and packs), then each variant with its own packs */}
+            {[pick, ...variantsOf(pick.id)].map((v) => {
+              const label = v === pick ? (variantsOf(pick.id).length ? 'Standard' : `Single ${pick.unit || 'piece'}`) : v.variantLabel || v.name;
+              const item = v === pick ? pick : { ...v, name: pick.name };
+              return (
+                <View key={v.id} style={{ gap: 8 }}>
+                  <Card label={`Add ${label}`} onPress={() => { setPick(null); add(item, 1000, undefined, true); }}>
+                    <Row style={{ justifyContent: 'space-between' }}>
+                      <Txt style={{ fontWeight: '700', flex: 1 }}>{label}</Txt>
+                      {v.onHand !== undefined && <Txt v="small" color={v.onHand <= 0 ? th.danger : undefined}>{v.onHand <= 0 ? 'Out' : qtyToString(v.onHand)}</Txt>}
+                      <Txt style={{ fontWeight: '800', color: th.primary, minWidth: 90, textAlign: 'right' }}>{m(unitPriceFor(v, { list }))}</Txt>
+                    </Row>
+                  </Card>
+                  {v.packs.map((p) => (
+                    <Card key={p.unit} label={`Add ${label} ${p.unit}`} onPress={() => { setPick(null); add(item, 1000, p); }}>
+                      <Row style={{ justifyContent: 'space-between' }}>
+                        <Txt style={{ fontWeight: '700' }}>
+                          {v === pick ? '' : `${label} · `}
+                          {p.unit} · {qtyToString(p.qty)} {pick.unit}
+                        </Txt>
+                        <Txt style={{ fontWeight: '800', color: th.primary }}>{m(p.price || Math.round((p.qty * v.defaultPrice) / 1000))}</Txt>
+                      </Row>
+                    </Card>
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </Sheet>
+
+      <Sheet visible={!!noteFor} title={noteFor?.serial ? 'Serial / IMEI number' : 'Item note'} onClose={() => setNoteFor(null)}>
+        {noteFor && (
+          <View style={{ gap: 10 }}>
+            <Field label={noteFor.serial ? 'Serial / IMEI (printed on the receipt)' : 'Note (printed on the receipt)'} value={noteFor.text} onChangeText={(v) => setNoteFor({ ...noteFor, text: v })} autoFocus placeholder={noteFor.serial ? '356938035643809' : 'No onions · gift wrap'} />
+            <Btn
+              title="Save"
+              icon="checkmark"
+              onPress={() => {
+                if (noteFor.serial && !noteFor.text.trim()) return toast('Enter the serial number', 'error');
+                setCart((c) => c.map((l) => (l.key === noteFor.key ? { ...l, description: noteFor.text.trim() } : l)));
+                setNoteFor(null);
+              }}
+            />
+          </View>
+        )}
+      </Sheet>
+
+      <Sheet visible={!!approval} title="Manager approval" onClose={() => setApproval(null)}>
+        {approval && (
+          <View style={{ gap: 10 }}>
+            <Notice kind="warn">{approval.why}</Notice>
+            <Field label="Manager PIN" value={approval.pin} onChangeText={(v) => setApproval({ ...approval, pin: v.replace(/\D/g, '').slice(0, 8) })} keyboardType="number-pad" secureTextEntry autoFocus />
+            <Btn icon="shield-checkmark-outline" title="Approve" loading={busy === 'pay'} disabled={approval.pin.length < 4} onPress={() => approval.retry(approval.pin)} />
+            {!limitsQ.data?.hasPin && can('pos.manage') && <Txt v="small">Managers set their PIN in Counter rules.</Txt>}
+          </View>
+        )}
+      </Sheet>
+
+      <Sheet visible={drawerReason !== null} title="Open drawer · no sale" onClose={() => setDrawerReason(null)}>
+        <Field label="Why?" value={drawerReason ?? ''} onChangeText={setDrawerReason} placeholder="Change for a 5000 note" autoFocus />
+        <Btn icon="file-tray-outline" title="Open and log" onPress={noSale} disabled={(drawerReason ?? '').trim().length < 2} />
       </Sheet>
 
       {paid && (

@@ -35,7 +35,7 @@ export const newRefreshToken = () => randomBytes(32).toString('base64url');
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
 export function signAccess(ctx: AuthContext): string {
-  return jwt.sign({ sub: ctx.userId, tid: ctx.tenantId, role: ctx.role, sid: ctx.sessionId, name: ctx.name }, SECRET, {
+  return jwt.sign({ sub: ctx.userId, tid: ctx.tenantId, role: ctx.role, sid: ctx.sessionId, name: ctx.name, ...(ctx.perms ? { perms: ctx.perms } : {}) }, SECRET, {
     expiresIn: ACCESS_TTL_SECONDS,
   });
 }
@@ -47,7 +47,7 @@ export function makeRequireAuth(isSessionLive: (sessionId: string) => boolean) {
     try {
       const p = jwt.verify(token, SECRET) as jwt.JwtPayload;
       if (!isSessionLive(p.sid)) throw new Error('revoked');
-      req.auth = { userId: p.sub!, tenantId: p.tid, role: p.role, sessionId: p.sid, name: p.name };
+      req.auth = { userId: p.sub!, tenantId: p.tid, role: p.role, sessionId: p.sid, name: p.name, ...(Array.isArray(p.perms) ? { perms: p.perms } : {}) };
       next();
     } catch {
       next(new HttpError(401, 'Session expired. Please sign in again.'));

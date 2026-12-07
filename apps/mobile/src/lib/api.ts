@@ -22,8 +22,13 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** the whole error body, e.g. { needsApproval: true } when a manager PIN is required */
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
+  }
+  get needsApproval() {
+    return this.data.needsApproval === true;
   }
 }
 
@@ -48,7 +53,7 @@ async function raw(path: string, method: string, body?: unknown, withAuth = true
 
 async function readJson(res: Response) {
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, json.error ?? 'Request failed.');
+  if (!res.ok) throw new ApiError(res.status, json.error ?? 'Request failed.', json ?? {});
   return json;
 }
 
@@ -113,7 +118,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   // answered from the phone's own copy whenever possible; the change is synced in the background
   if (opts.auth !== false && engine.canHandle(method, path)) {
     const r = engine.request(method, path, opts.body);
-    if (r.status >= 400) throw new ApiError(r.status, r.body?.error ?? 'Request failed.');
+    if (r.status >= 400) throw new ApiError(r.status, r.body?.error ?? 'Request failed.', r.body ?? {});
     return r.body as T;
   }
   let res = await raw(path, method, opts.body, opts.auth !== false);

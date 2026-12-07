@@ -266,6 +266,8 @@ export interface Client {
   openingBalance: number;
   /** maximum amount the client may owe, in the business currency; 0 = no limit */
   creditLimit: number;
+  /** which price list this customer buys on ('' = retail) */
+  priceList: '' | 'retail' | 'wholesale' | 'member';
   notes: string;
   status: 'active' | 'inactive';
   /** values for the workspace's custom client fields */
@@ -321,6 +323,28 @@ export interface Service {
   reorderLevel: number;
   /** thousandths; present when trackStock */
   onHand?: number;
+  /** a variant (size, colour…) of this product; null for a normal item or the product itself */
+  parentId: string | null;
+  /** e.g. "Large / Red" */
+  variantLabel: string;
+  /** bigger units sold as one: carton of 12, dozen */
+  packs: { unit: string; qty: number; price: number }[];
+  /** price on the wholesale and member lists (0 = retail price) */
+  listPrices: { wholesale?: number; member?: number };
+  /** buy more, pay less per unit */
+  tiers: { minQty: number; price: number }[];
+  /** a sale price between two dates */
+  salePrice: number;
+  saleFrom: string;
+  saleTo: string;
+  /** shown first at the counter */
+  favourite: boolean;
+  /** months of warranty printed on the receipt (0 = none) */
+  warrantyMonths: number;
+  /** ask for a serial / IMEI number when sold */
+  trackSerial: boolean;
+  /** items customers often buy with this one */
+  upsell: string[];
 }
 
 export interface InvoiceLine {

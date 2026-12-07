@@ -131,7 +131,7 @@ class Engine {
     this.db = new PhoneDb(name);
     this.app = new MiniApp();
     registerRoutes(this.app, this.db);
-    this.auth = { userId: user.id, tenantId: user.tenantId, role: user.role, sessionId: 'phone', name: user.name };
+    this.auth = { userId: user.id, tenantId: user.tenantId, role: user.role, sessionId: 'phone', name: user.name, perms: user.permissions };
     this.seq = Number(this.db.get('select coalesce(max(seq), 0) as s from _outbox')?.s ?? 0);
     this.refreshCounts();
     this.emit({ ready: !!this.db.meta('etag'), lastSync: this.db.meta('lastSync') });

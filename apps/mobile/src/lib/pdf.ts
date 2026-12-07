@@ -598,7 +598,7 @@ function thermalInvoice(d: InvoiceDoc, paper: Paper): string {
   const L = LABELS[d.docType ?? (i.docType === 'debit_note' ? 'debitNote' : 'invoice')];
   const m = (v: number) => formatMoney(v, i.currency, i.currencyPrecision);
   const rows = i.lines
-    .map((l) => `<tr><td colspan="2"><b>${esc(l.name)}</b></td></tr><tr><td class="muted">${qtyToString(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ''} × ${m(l.unitPrice)}${l.discountValue ? ' (disc.)' : ''}${l.taxRateBp ? ` +${percentToString(l.taxRateBp)}%` : ''}</td><td class="r">${m(l.lineTotal ?? 0)}</td></tr>`)
+    .map((l) => `<tr><td colspan="2"><b>${esc(l.name)}</b>${l.description ? `<div class="muted">${esc(l.description)}</div>` : ''}</td></tr><tr><td class="muted">${qtyToString(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ''} × ${m(l.unitPrice)}${l.discountValue ? ' (disc.)' : ''}${l.taxRateBp ? ` +${percentToString(l.taxRateBp)}%` : ''}</td><td class="r">${m(l.lineTotal ?? 0)}</td></tr>`)
     .join('');
   const final = i.status === 'final';
   const paid = d.payments.filter((p) => p.verificationStatus !== 'rejected');
@@ -914,7 +914,7 @@ export function payslipHtml(s: Payslip, run: PayrollRun, b: BusinessProfile, pap
 }
 
 /** A compact counter receipt for thermal printers (80 or 58 mm), with a QR of the receipt number. */
-export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string }, paper: Paper = 'thermal'): string {
+export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string; duplicate?: boolean }, paper: Paper = 'thermal'): string {
   const { invoice: i, business: b } = d;
   const m = (v: number) => formatMoney(v, i.currency, i.currencyPrecision);
   const narrow = paper === 'thermal58';
@@ -926,6 +926,7 @@ export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; busin
   const body = `<div class="page">
     <div class="c">${b.logo ? `<img class="logo" src="${esc(b.logo)}" alt="" style="margin:0 auto 4px"/>` : ''}<div class="shop">${esc(b.tradingName || b.legalName)}</div>
       <div class="muted">${[b.address, b.phone].filter(Boolean).map(esc).join('<br/>')}</div>${b.ntn ? `<div class="muted">NTN ${esc(b.ntn)}</div>` : ''}</div>
+    ${d.duplicate ? '<div class="c" style="font-size:1.4em;font-weight:900;letter-spacing:3px;border:2px solid #000;margin:6px 0;padding:2px">DUPLICATE</div>' : ''}
     <div class="rule"></div>
     <table>${t('Receipt', esc(i.number ?? ''))}${t('Date', `${fd(i.issueDate)} ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`)}${i.clientName && i.clientName !== 'Walk-in customer' ? t('Customer', esc(i.clientName)) : ''}${d.cashier ? t('Cashier', esc(d.cashier)) : ''}</table>
     <div class="rule"></div><table>${rows}</table><div class="rule"></div>
@@ -952,7 +953,7 @@ export function zReportHtml(z: ZReport, b: BusinessProfile, paper: Paper = 'ther
   const m = (v: number) => formatMoney(v, z.currency, z.currencyPrecision);
   const t = (k: string, v: string, cls = '') => `<tr class="${cls}"><td>${k}</td><td class="r">${v}</td></tr>`;
   const s = z.shift;
-  const body = `<div class="page"><div class="c"><b>${esc(b.tradingName || b.legalName)}</b><div>Z-REPORT</div></div><div class="rule"></div>
+  const body = `<div class="page"><div class="c"><b>${esc(b.tradingName || b.legalName)}</b><div>${s.status === 'open' ? 'X-REPORT (SHIFT STILL OPEN)' : 'Z-REPORT'}</div></div><div class="rule"></div>
     <table>${t('Cashier', esc(s.openedByName))}${t('Opened', esc(localDt(s.openedAt)))}${s.closedAt ? t('Closed', esc(localDt(s.closedAt))) : ''}</table><div class="rule"></div>
     <table>${t('Sales', String(z.sales))}${t('Sales total', m(z.salesTotal), 'big')}${z.byTender.map((x) => t(POS_TENDER_LABELS[x.tender], m(x.amount))).join('')}
     ${t('Discounts', m(z.discounts))}${t('Tax', m(z.tax))}${t(`Returns (${z.returns})`, m(z.returnsTotal))}</table><div class="rule"></div>

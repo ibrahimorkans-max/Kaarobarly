@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { CASHIER_DISCOUNT_LIMIT_BP, POS_TENDERS, TENDER_METHOD, type HeldBill, type PosShift, type PosTender, type ZReport } from '../../../packages/shared/src/index';
+import { POS_TENDERS, TENDER_METHOD, type HeldBill, type PosShift, type PosTender, type ZReport } from '../../../packages/shared/src/index';
 import { accountTypeFor, defaultAccount, ensureAccounts, ownedAccount, refundCredit } from './accounts';
 import { createCreditNote } from './collections';
 import { now, today, uid, type Db, type Row } from './core';
 import { assertDayOpen } from './daylock';
-import { INVOICE_SELECT, createInvoice, getInvoice, invoiceSchema, ownedRow, recordPayment } from './domain';
+import { INVOICE_SELECT, createInvoice, creditCheck, getInvoice, invoiceSchema, ownedRow, recordPayment } from './domain';
+import { approve, limitsFor, logEvent, posLimits } from './retail';
 import { HttpError, can, type AuthContext } from './perm';
 import { assertLimit } from './saas';
 import { addPoints, getLoyalty, listPromotions, loyaltyAccount, moment, promotionsFor, settleOrderLines, spendGiftCards } from './growth';
@@ -26,6 +27,8 @@ const lineSchema = z.object({
   discountType: z.enum(['percent', 'fixed']).default('percent'),
   discountValue: minor.default(0),
   taxRateBp: z.number().int().min(0).max(10000).default(0),
+  /** item note, or the serial / IMEI of a serial-tracked item */
+  description: z.string().trim().max(500).default(''),
 });
 
 // ================================================================ shifts
@@ -189,6 +192,14 @@ export const saleSchema = z.object({
   /** promotions run automatically; a coupon unlocks coupon promotions */
   applyPromotions: z.boolean().default(true),
   coupon: z.string().trim().max(30).default(''),
+  /** why the cashier gave a discount */
+  discountReason: z.string().trim().max(100).default(''),
+  /** a manager's PIN, for what the cashier may not do alone */
+  approvalPin: z.string().max(8).optional(),
+  /** walk-in, takeaway, pickup, drive-thru, delivery… printed on the slip */
+  orderType: z.string().trim().max(30).default(''),
+  /** delivery or packaging charge added to the bill */
+  extraCharge: z.object({ name: z.string().trim().min(1).max(60), amount: z.number().int().min(1).max(1e13) }).nullable().default(null),
   /** loyalty points to spend on this bill */
   redeemPoints: z.number().int().min(0).max(1e9).default(0),
   giftCards: z.array(z.object({ code: z.string().trim().min(1).max(30), amount: z.number().int().min(1).max(1e13) })).max(5).default([]),
@@ -250,14 +261,32 @@ export function sell(db: Db, auth: AuthContext, body: z.infer<typeof saleSchema>
     const lines: z.infer<typeof lineSchema>[] = [...priced.lines];
     const chargeBase = Math.max(priced.afterLines - cashierDiscount - priced.promo.billDiscount - priced.memberDiscount, 0);
     const serviceCharge = Math.round((chargeBase * body.serviceChargeBp) / 10_000);
-    const extraLine = (name: string, amount: number) => ({ serviceId: null, name, qty: 1000, unit: '', unitPrice: amount, discountType: 'fixed' as const, discountValue: 0, taxRateBp: 0 });
+    const extraLine = (name: string, amount: number) => ({ serviceId: null, name, qty: 1000, unit: '', unitPrice: amount, discountType: 'fixed' as const, discountValue: 0, taxRateBp: 0, description: '' });
     if (serviceCharge) lines.push(extraLine(`Service charge ${body.serviceChargeBp / 100}%`, serviceCharge));
     if (body.tip) lines.push(extraLine('Tip', body.tip));
+    if (body.extraCharge) lines.push(extraLine(body.extraCharge.name, body.extraCharge.amount));
+    // serial-tracked items need their number; warranties are printed with the end date
+    for (const l of lines) {
+      if (!l.serviceId) continue;
+      const s = db.get('select name, track_serial, warranty_months, cost_price from service where id = ? and tenant_id = ?', l.serviceId, auth.tenantId);
+      if (!s) continue;
+      if (s.track_serial && !l.description) throw new HttpError(422, `Enter the serial / IMEI number for ${s.name}.`);
+      if (s.warranty_months && !/warranty/i.test(l.description)) {
+        const until = new Date(`${t}T00:00:00Z`);
+        until.setUTCMonth(until.getUTCMonth() + s.warranty_months);
+        l.description = [l.description, `Warranty until ${until.toISOString().slice(0, 10)}`].filter(Boolean).join(' · ');
+      }
+    }
     const exempt = priced.promo.billDiscount + priced.memberDiscount + pointsValue + giftTotal;
-    const billDiscount = Math.min(cashierDiscount + exempt, priced.afterLines + serviceCharge + body.tip);
+    const extraTotal = body.extraCharge?.amount ?? 0;
+    const billDiscount = Math.min(cashierDiscount + exempt, priced.afterLines + serviceCharge + body.tip + extraTotal);
+    const limits = posLimits(db, auth.tenantId);
+    if (cashierDiscount > 0 && limits.requireReason && !body.discountReason) throw new HttpError(422, 'Choose a reason for the discount.', { needsReason: true });
     const notes = [
       ...priced.promo.applied.map((p) => `${p.name}`),
       priced.memberDiscount && member?.tier ? `${member.tier.name} member discount` : '',
+      body.discountReason && cashierDiscount ? `Discount: ${body.discountReason}` : '',
+      body.orderType ? body.orderType : '',
       pointsValue ? `${body.redeemPoints} points redeemed` : '',
       ...body.giftCards.map((g) => `Gift card ${g.code.toUpperCase()}`),
     ].filter(Boolean);
@@ -269,25 +298,44 @@ export function sell(db: Db, auth: AuthContext, body: z.infer<typeof saleSchema>
         clientId,
         issueDate: t,
         dueDate: t,
-        lines: lines.map((l) => ({ ...l, description: '' })),
+        lines: lines.map((l) => ({ ...l, description: l.description ?? '' })),
         overallDiscountType: 'fixed',
         overallDiscountValue: billDiscount,
         notes: notes.join(' · '),
         reference: 'POS',
         finalize: true,
+        // the counter checks only the udhaar part against the credit limit (below)
+        overrideCreditLimit: true,
         clientRequestId: body.clientRequestId,
         custom: undefined,
       }),
       true,
     );
-    // cashiers may give a limited discount; more needs a manager (promotions, members, points and gift cards do not count)
-    const promoLines = priced.promo.lineDiscounts.reduce((s, x) => s + x, 0);
-    const discount = inv.itemDiscounts + inv.overallDiscount - promoLines - Math.min(exempt, inv.overallDiscount);
-    if (inv.subtotal > 0 && discount * 10_000 > inv.subtotal * CASHIER_DISCOUNT_LIMIT_BP && !can({ auth }, 'pos.manage')) {
-      throw new HttpError(403, `Discounts above ${CASHIER_DISCOUNT_LIMIT_BP / 100}% need a manager.`);
-    }
     const tendered = body.tenders.reduce((s, x) => s + x.amount, 0);
     if (tendered !== inv.total) throw new HttpError(422, `The payments add up to ${tendered / 10 ** inv.currencyPrecision} but the bill is ${inv.total / 10 ** inv.currencyPrecision}.`);
+    // what the cashier may not do alone needs a manager's PIN; each approval is logged
+    const needs: string[] = [];
+    const promoLines = priced.promo.lineDiscounts.reduce((s, x) => s + x, 0);
+    const discount = inv.itemDiscounts + inv.overallDiscount - promoLines - Math.min(exempt, inv.overallDiscount);
+    const mine = limitsFor(db, auth);
+    if (inv.subtotal > 0 && discount * 10_000 > inv.subtotal * mine.discountBp) needs.push(`A discount above ${mine.discountBp / 100}%`);
+    const credit = body.tenders.filter((x) => x.tender === 'credit').reduce((s, x) => s + x.amount, 0);
+    if (credit > 0) {
+      // the new bill is already on the account unpaid; only its udhaar part stays owed
+      const c = creditCheck(db, auth.tenantId, clientId, -(inv.total - credit));
+      if (c.over) needs.push(`Udhaar beyond the customer's credit limit (${c.limit / 10 ** inv.currencyPrecision})`);
+    }
+    if (limits.blockBelowCost) {
+      for (const l of inv.lines) {
+        if (!l.serviceId) continue;
+        const cost = db.get('select cost_price from service where id = ?', l.serviceId)?.cost_price ?? 0;
+        if (cost > 0 && (l.lineTotal ?? 0) * 1000 < cost * l.qty) needs.push(`Selling ${l.name} below cost`);
+      }
+    }
+    if (needs.length) {
+      const by = can({ auth }, 'pos.manage') && !needs.some((n) => n.startsWith('Udhaar')) ? { name: auth.name } : approve(db, auth.tenantId, body.approvalPin, needs[0]);
+      logEvent(db, auth, shift.id, { kind: 'approval', reason: needs.join('; ').slice(0, 200), ref: inv.number ?? '', amount: inv.total }, by.name);
+    }
     for (const x of body.tenders) {
       if (x.tender === 'credit') continue;
       const method = TENDER_METHOD[x.tender];
@@ -326,6 +374,7 @@ export const returnSchema = z.object({
   lines: z.array(lineSchema.pick({ serviceId: true, name: true, qty: true, unit: true, unitPrice: true })).min(1).max(300),
   reason: z.string().trim().min(2, 'Give a reason').max(300),
   refundTender: z.enum(['cash', 'card', 'jazzcash', 'easypaisa', 'bank_transfer']).default('cash'),
+  approvalPin: z.string().max(8).optional(),
 });
 
 /**
@@ -335,10 +384,15 @@ export const returnSchema = z.object({
 export function returnSale(db: Db, auth: AuthContext, body: z.infer<typeof returnSchema>) {
   return db.tx(() => {
     const shift = openShiftOf(db, auth, body.shiftId);
-    if (!can({ auth }, 'pos.manage') && !can({ auth }, 'invoices.cancel')) throw new HttpError(403, 'Returns need a manager.');
     const inv = getInvoice(db, auth.tenantId, body.invoiceId);
     if (inv.status !== 'final') throw new HttpError(409, 'Only completed sales can be returned.');
     const amount = body.lines.reduce((s, l) => s + Math.round((l.qty * l.unitPrice) / 1000), 0);
+    // managers return freely; others up to their refund limit, then a manager's PIN
+    const max = limitsFor(db, auth).refundMax;
+    if (!can({ auth }, 'pos.manage') && !can({ auth }, 'invoices.cancel') && (max === 0 ? false : amount > max)) {
+      const by = approve(db, auth.tenantId, body.approvalPin, 'A return this size');
+      logEvent(db, auth, shift.id, { kind: 'approval', reason: `Return on ${inv.number}`, ref: inv.number ?? '', amount }, by.name);
+    }
     const room = inv.total - (inv.credited ?? 0);
     if (amount > room) throw new HttpError(422, `At most ${room / 10 ** inv.currencyPrecision} of this sale can still be returned.`);
     // first release payments from the sale so the credit note can cover the paid part

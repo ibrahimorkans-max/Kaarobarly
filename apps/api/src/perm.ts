@@ -17,6 +17,8 @@ export interface AuthContext {
   role: Role;
   sessionId: string;
   name: string;
+  /** a custom role's permissions; absent = the built-in role's */
+  perms?: Permission[];
 }
 
 /** The parts of a request the route handlers use, on the server and on the phone alike. */
@@ -36,7 +38,7 @@ export type Next = (err?: unknown) => void;
 export const permissionsFor = (role: Role): Permission[] => [...(ROLE_PERMISSIONS[role] ?? [])];
 
 export function can(req: { auth: AuthContext }, permission: Permission): boolean {
-  return (ROLE_PERMISSIONS[req.auth.role] ?? []).includes(permission);
+  return (req.auth.perms ?? ROLE_PERMISSIONS[req.auth.role] ?? []).includes(permission);
 }
 
 export function need(permission: Permission) {
@@ -49,7 +51,7 @@ export function errorResponse(err: unknown): { status: number; body: { error: st
     const first = err.issues[0];
     return { status: 422, body: { error: first ? `${first.message}${first.path.length ? ` (${first.path.join('.')})` : ''}` : 'Invalid input', issues: err.issues } };
   }
-  if (err instanceof HttpError) return { status: err.status, body: { error: err.message } };
+  if (err instanceof HttpError) return { status: err.status, body: { error: err.message, ...(err.details && typeof err.details === 'object' ? (err.details as object) : {}) } };
   if ((err as any)?.type === 'entity.too.large') return { status: 413, body: { error: 'Attachment is too large.' } };
   console.error(err);
   return { status: 500, body: { error: 'Something went wrong on the server.' } };

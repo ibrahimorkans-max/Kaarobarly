@@ -10,7 +10,7 @@ import { moneyToInput, parseMoney, type Client } from '@/lib/shared';
 type Form = Omit<Client, 'id' | 'openingBalance' | 'creditLimit' | 'outstanding' | 'credit'> & { openingBalance: string; creditLimit: string };
 const blank: Form = {
   name: '', contactPerson: '', phone: '', whatsapp: '', email: '', cnic: '', ntn: '', address: '', city: '', province: '', country: 'Pakistan',
-  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', notes: '', status: 'active', custom: {},
+  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', priceList: '', notes: '', status: 'active', custom: {},
 };
 
 export default function ClientEdit() {
@@ -132,6 +132,7 @@ export default function ClientEdit() {
         <Field label="NTN / tax number (optional)" value={f.ntn} onChangeText={(v) => set({ ntn: v })} />
         <Field label="Opening balance" value={f.openingBalance} onChangeText={(v) => set({ openingBalance: v })} keyboardType="numbers-and-punctuation" placeholder="0" hint="Amount the client already owes. Use a minus sign if you owe them." />
         <Field label="Credit limit" value={f.creditLimit} onChangeText={(v) => set({ creditLimit: v })} money placeholder="No limit" hint="Most this client may owe. Invoices that go over need a manager's approval. Leave empty for no limit." />
+        <Chips<Client['priceList']> value={f.priceList || 'retail'} onChange={(v) => set({ priceList: v })} options={[{ value: 'retail', label: 'Retail prices' }, { value: 'wholesale', label: 'Wholesale prices' }, { value: 'member', label: 'Member prices' }]} />
         <Field label="Notes" value={f.notes} onChangeText={(v) => set({ notes: v })} multiline />
         <Chips
           value={f.status}

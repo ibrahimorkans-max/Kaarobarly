@@ -21,6 +21,8 @@ export interface PosLine {
   discountType: 'percent' | 'fixed';
   discountValue: number;
   taxRateBp: number;
+  /** item note, or a serial / IMEI number */
+  description?: string;
 }
 
 export interface PosShift {

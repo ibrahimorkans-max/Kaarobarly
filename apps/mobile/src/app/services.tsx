@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { CustomFieldInputs } from '@/components/custom-fields';
 import { BarcodeScanner } from '@/components/scanner';
-import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, Loader, Row, Screen, SearchBar, Select, Sheet, Txt, fm } from '@/components/ui';
+import { Badge, Btn, Card, Chips, DateField, Empty, Field, IconBtn, Loader, Row, Screen, SearchBar, Select, Sheet, Txt, fm } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth, useToast } from '@/lib/app-context';
 import { moneyToInput, parseMoney, parsePercent, parseQty, percentToString, qtyToString, type CustomValues, type Service, type Supplier } from '@/lib/shared';
@@ -39,8 +39,24 @@ interface Form {
   mods: string;
   section: string;
   recipe: { itemId: string; name: string; qty: string }[];
+  wholesale: string;
+  member: string;
+  /** "Carton, 12, 1500" per line: name, how many, pack price */
+  packs: string;
+  /** "12, 95" per line: from this qty, this price each */
+  tiers: string;
+  salePrice: string;
+  saleFrom: string;
+  saleTo: string;
+  favourite: boolean;
+  warranty: string;
+  serial: boolean;
+  upsell: string[];
+  parentId: string | null;
+  variantLabel: string;
 }
-const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [] };
+const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [], wholesale: '', member: '', packs: '', tiers: '', salePrice: '', saleFrom: '', saleTo: '', favourite: false, warranty: '', serial: false, upsell: [], parentId: null, variantLabel: '' };
+const num = (s: string) => s.replace(/,/g, '').trim();
 const EXAMPLES = ['Software Development', 'Consultancy', 'Laboratory Testing', 'Weighbridge Services', 'Transportation', 'Installation', 'Maintenance', 'Technical Support'];
 
 export default function Services() {
@@ -90,7 +106,25 @@ export default function Services() {
   }, [params.barcode]);
 
   const needle = q.trim().toLowerCase();
-  const shown = (data ?? []).filter((s) => (!kind || s.itemType === kind) && (!needle || `${s.name} ${s.category} ${s.itemType}`.toLowerCase().includes(needle)));
+  // variants are listed under their product
+  const shown = (data ?? []).filter((s) => !s.parentId && (!kind || s.itemType === kind) && (!needle || `${s.name} ${s.category} ${s.itemType}`.toLowerCase().includes(needle)));
+  const variantsOf = (id?: string) => (id ? (data ?? []).filter((s) => s.parentId === id) : []);
+  const [variant, setVariant] = useState<{ label: string; price: string; barcode: string } | null>(null);
+  async function addVariant() {
+    if (!form?.id || !variant?.label.trim()) return;
+    const price = variant.price.trim() ? parseMoney(variant.price) : parseMoney(form.price || '0');
+    if (price === null) return toast('Price is not a valid amount', 'error');
+    try {
+      const parent = (data ?? []).find((s) => s.id === form.id)!;
+      const { id: _i, onHand: _o, labelPending: _l, ...copy } = parent;
+      await api('/services', { body: { ...copy, name: `${parent.name} ${variant.label.trim()}`, variantLabel: variant.label.trim(), parentId: parent.id, defaultPrice: price, barcode: variant.barcode.trim(), sku: '', packs: [], favourite: false } });
+      toast(`${variant.label.trim()} added`);
+      setVariant(null);
+      reload();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  }
 
   const edit = (s: Service) =>
     setForm({
@@ -120,6 +154,19 @@ export default function Services() {
       mods: (s.modifiers ?? []).map((m) => (m.price ? `${m.name}: ${moneyToInput(m.price)}` : m.name)).join('\n'),
       section: s.kitchenSection ?? '',
       recipe: (s.recipe ?? []).map((r) => ({ itemId: r.itemId, name: r.name, qty: qtyToString(r.qty) })),
+      wholesale: s.listPrices?.wholesale ? moneyToInput(s.listPrices.wholesale) : '',
+      member: s.listPrices?.member ? moneyToInput(s.listPrices.member) : '',
+      packs: (s.packs ?? []).map((p) => `${p.unit}, ${qtyToString(p.qty)}${p.price ? `, ${moneyToInput(p.price)}` : ''}`).join('\n'),
+      tiers: (s.tiers ?? []).map((t) => `${qtyToString(t.minQty)}, ${moneyToInput(t.price)}`).join('\n'),
+      salePrice: s.salePrice ? moneyToInput(s.salePrice) : '',
+      saleFrom: s.saleFrom ?? '',
+      saleTo: s.saleTo ?? '',
+      favourite: !!s.favourite,
+      warranty: s.warrantyMonths ? String(s.warrantyMonths) : '',
+      serial: !!s.trackSerial,
+      upsell: s.upsell ?? [],
+      parentId: s.parentId ?? null,
+      variantLabel: s.variantLabel ?? '',
     });
 
   async function save() {
@@ -151,7 +198,27 @@ export default function Services() {
           return { name: n.trim().slice(0, 60), price: p ? (parseMoney(p.trim()) ?? 0) : 0 };
         });
       const recipe = form.recipe.filter((r) => r.itemId && parseQty(r.qty)).map((r) => ({ itemId: r.itemId, name: r.name, qty: parseQty(r.qty)! }));
-      const body = { modifiers, kitchenSection: form.section.trim(), recipe, maxLevel, packSize, preferredSupplierId: form.supplierId, trackBatches: form.batches, expiryWarnDays, nameUr: form.nameUr.trim(), mrp, trackStock: form.trackStock, sku: form.sku.trim(), barcode: form.barcode.trim(), costPrice, reorderLevel, name: form.name.trim(), category: form.category.trim(), description: form.description.trim(), defaultPrice: price, unit: form.unit.trim(), taxRateBp: tax, defaultDiscountBp: discount, status: form.status, itemType: form.itemType, custom: form.custom };
+      const money = (s: string, what: string) => {
+        if (!s.trim()) return 0;
+        const v = parseMoney(num(s));
+        if (v === null || v < 0) throw new Error(`${what} is not a valid amount`);
+        return v;
+      };
+      const packs = form.packs.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [unit, qty, price] = l.split(',').map((x) => x.trim());
+        const q = parseQty(qty ?? '');
+        if (!unit || !q) throw new Error(`Packs: write "Carton, 12, 1500" (name, how many, price)`);
+        return { unit: unit.slice(0, 30), qty: q, price: money(price ?? '', 'Pack price') };
+      });
+      const tiers = form.tiers.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [qty, price] = l.split(',').map((x) => x.trim());
+        const q = parseQty(qty ?? '');
+        if (!q || !price) throw new Error(`Quantity prices: write "12, 95" (from this many, price each)`);
+        return { minQty: q, price: money(price, 'Quantity price') };
+      });
+      const listPrices = { ...(form.wholesale.trim() ? { wholesale: money(form.wholesale, 'Wholesale price') } : {}), ...(form.member.trim() ? { member: money(form.member, 'Member price') } : {}) };
+      const selling = { listPrices, packs, tiers, salePrice: money(form.salePrice, 'Sale price'), saleFrom: form.salePrice.trim() ? form.saleFrom : '', saleTo: form.salePrice.trim() ? form.saleTo : '', favourite: form.favourite, warrantyMonths: Math.max(0, Math.min(240, Math.floor(Number(form.warranty) || 0))), trackSerial: form.serial, upsell: form.upsell, parentId: form.parentId, variantLabel: form.variantLabel.trim() };
+      const body = { modifiers, kitchenSection: form.section.trim(), recipe, maxLevel, packSize, preferredSupplierId: form.supplierId, trackBatches: form.batches, expiryWarnDays, nameUr: form.nameUr.trim(), mrp, trackStock: form.trackStock, sku: form.sku.trim(), barcode: form.barcode.trim(), costPrice, reorderLevel, name: form.name.trim(), category: form.category.trim(), description: form.description.trim(), defaultPrice: price, unit: form.unit.trim(), taxRateBp: tax, defaultDiscountBp: discount, status: form.status, itemType: form.itemType, custom: form.custom, ...selling };
       await api(form.id ? `/services/${form.id}` : '/services', { method: form.id ? 'PUT' : 'POST', body });
       toast(form.id ? `${t('item')} updated` : `${t('item')} added`);
       setForm(null);
@@ -180,7 +247,11 @@ export default function Services() {
             <Card key={s.id} onPress={canEdit ? () => edit(s) : undefined} label={`Service ${s.name}`}>
               <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Txt style={{ fontWeight: '700' }}>{s.name}</Txt>
+                  <Txt style={{ fontWeight: '700' }}>
+                    {s.favourite ? '★ ' : ''}
+                    {s.name}
+                  </Txt>
+                  {variantsOf(s.id).length > 0 && <Txt v="small">{variantsOf(s.id).length === 1 ? "1 variant" : `${variantsOf(s.id).length} variants`}: {variantsOf(s.id).map((v) => v.variantLabel).join(', ')}</Txt>}
                   <Txt v="small">
                     {[s.itemType, s.category, s.taxRateBp ? `tax ${percentToString(s.taxRateBp)}%` : '', s.defaultDiscountBp ? `discount ${percentToString(s.defaultDiscountBp)}%` : ''].filter(Boolean).join(' · ') || 'No category'}
                   </Txt>
@@ -273,6 +344,78 @@ export default function Services() {
             <Select<Service> label="Add an ingredient" placeholder="Choose a stock item" value="" items={(data ?? []).filter((x) => x.trackStock && x.id !== form?.id && !form?.recipe.some((r) => r.itemId === x.id))} getKey={(x) => x.id} getLabel={(x) => x.name} getSub={(x) => x.unit} onSelect={(x) => set({ recipe: [...(form?.recipe ?? []), { itemId: x.id, name: x.name, qty: '1' }] })} />
           </>
         )}
+        <Txt v="label">Selling</Txt>
+        <Row gap={10} style={{ alignItems: 'flex-start' }}>
+          <Field style={{ flex: 1 }} label="Wholesale price" money placeholder="Same as retail" value={form?.wholesale ?? ''} onChangeText={(v) => set({ wholesale: v })} />
+          <Field style={{ flex: 1 }} label="Member price" money placeholder="Same as retail" value={form?.member ?? ''} onChangeText={(v) => set({ member: v })} />
+        </Row>
+        <Field label="Packs sold as one (name, how many, price)" value={form?.packs ?? ''} onChangeText={(v) => set({ packs: v })} multiline placeholder={'Carton, 12, 1500\nDozen, 12'} hint="The counter offers each pack; stock goes out in single units." />
+        <Field label="Quantity prices (from how many, price each)" value={form?.tiers ?? ''} onChangeText={(v) => set({ tiers: v })} multiline placeholder={'12, 95\n50, 90'} />
+        <Field label="Sale price (optional)" money placeholder="0" value={form?.salePrice ?? ''} onChangeText={(v) => set({ salePrice: v })} />
+        {!!form?.salePrice.trim() && (
+          <Row gap={10}>
+            <View style={{ flex: 1 }}>
+              <DateField label="Sale from" value={form.saleFrom} onChange={(v) => set({ saleFrom: v })} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <DateField label="Sale until" value={form.saleTo} onChange={(v) => set({ saleTo: v })} />
+            </View>
+          </Row>
+        )}
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Txt style={{ flex: 1, fontWeight: '600' }}>★ Favourite (first at the counter)</Txt>
+          <Switch accessibilityLabel="Favourite" value={!!form?.favourite} onValueChange={(v) => set({ favourite: v })} />
+        </Row>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Txt style={{ fontWeight: '600' }}>Serial / IMEI number</Txt>
+            <Txt v="small">The counter asks for it on each one sold; it prints on the receipt</Txt>
+          </View>
+          <Switch accessibilityLabel="Serial number" value={!!form?.serial} onValueChange={(v) => set({ serial: v })} />
+        </Row>
+        <Field label="Warranty (months)" keyboardType="number-pad" placeholder="None" value={form?.warranty ?? ''} onChangeText={(v) => set({ warranty: v.replace(/\D/g, '') })} />
+        <Select<Service>
+          label="Customers also buy (suggested at the counter)"
+          placeholder={form?.upsell.length ? `${form.upsell.length} chosen · add another` : 'Choose items'}
+          value=""
+          items={(data ?? []).filter((x) => x.id !== form?.id && !form?.upsell.includes(x.id) && !x.parentId)}
+          getKey={(x) => x.id}
+          getLabel={(x) => x.name}
+          onSelect={(x) => set({ upsell: [...(form?.upsell ?? []), x.id].slice(0, 6) })}
+        />
+        {!!form?.upsell.length && (
+          <Row gap={6} style={{ flexWrap: 'wrap' }}>
+            {form.upsell.map((id) => (
+              <Btn key={id} small kind="secondary" icon="close" title={(data ?? []).find((x) => x.id === id)?.name ?? 'Item'} onPress={() => set({ upsell: form.upsell.filter((x) => x !== id) })} />
+            ))}
+          </Row>
+        )}
+        {form?.id && !form.parentId && (
+          <>
+            <Txt v="label">Variants (size, colour…)</Txt>
+            {variantsOf(form.id).map((v) => (
+              <Row key={v.id} style={{ justifyContent: 'space-between' }}>
+                <Txt style={{ flex: 1 }}>{v.variantLabel}</Txt>
+                <Txt v="small">{v.barcode}</Txt>
+                <Txt style={{ fontWeight: '700', minWidth: 80, textAlign: 'right' }}>{fm(v.defaultPrice)}</Txt>
+              </Row>
+            ))}
+            {variant ? (
+              <Card style={{ gap: 8 }}>
+                <Field label="Variant" value={variant.label} onChangeText={(v) => setVariant({ ...variant, label: v })} placeholder="Large / Red" autoFocus />
+                <Row gap={10}>
+                  <Field style={{ flex: 1 }} label="Price" money value={variant.price} onChangeText={(v) => setVariant({ ...variant, price: v })} placeholder={form.price || '0'} />
+                  <Field style={{ flex: 1 }} label="Barcode" value={variant.barcode} onChangeText={(v) => setVariant({ ...variant, barcode: v })} placeholder="Automatic" />
+                </Row>
+                <Btn small icon="add" title="Add variant" onPress={addVariant} disabled={!variant.label.trim()} />
+              </Card>
+            ) : (
+              <Btn small kind="secondary" icon="git-branch-outline" title="Add a variant" onPress={() => setVariant({ label: '', price: '', barcode: '' })} />
+            )}
+            <Txt v="small">Each variant has its own stock and barcode. The counter shows the product once and asks which.</Txt>
+          </>
+        )}
+        {form?.parentId && <Txt v="small">Variant “{form.variantLabel}” of {(data ?? []).find((x) => x.id === form.parentId)?.name ?? 'a product'}</Txt>}
         <CustomFieldInputs entity="item" values={form?.custom ?? {}} onChange={(custom) => set({ custom })} />
         <Chips
           value={form?.status ?? 'active'}

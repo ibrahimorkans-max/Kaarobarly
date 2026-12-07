@@ -15,3 +15,4 @@ export * from './labels';
 export * from './stockplus';
 export * from './growth';
 export * from './proposals';
+export * from './retail';

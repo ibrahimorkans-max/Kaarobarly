@@ -91,6 +91,7 @@ export const clientSchema = z.object({
   category: text(100),
   openingBalance: z.number().int().min(-1e13).max(1e13).default(0),
   creditLimit: z.number().int().min(0).max(1e13).default(0),
+  priceList: z.enum(['', 'retail', 'wholesale', 'member']).default(''),
   notes: text(4000),
   status: z.enum(['active', 'inactive']).default('active'),
   custom: customSchema,
@@ -122,6 +123,18 @@ export const serviceSchema = z.object({
   recipe: z.array(z.object({ itemId: z.string().min(1), name: z.string().max(200).default(''), qty: z.number().int().min(1).max(1e12) })).max(50).default([]),
   costPrice: money.default(0),
   reorderLevel: z.number().int().min(0).max(1e12).default(0),
+  parentId: z.string().nullable().default(null),
+  variantLabel: text(100),
+  packs: z.array(z.object({ unit: z.string().trim().min(1).max(30), qty: z.number().int().min(1).max(1e12), price: money.default(0) })).max(10).default([]),
+  listPrices: z.object({ wholesale: money.optional(), member: money.optional() }).default({}),
+  tiers: z.array(z.object({ minQty: z.number().int().min(1).max(1e12), price: money })).max(10).default([]),
+  salePrice: money.default(0),
+  saleFrom: z.union([isoDate, z.literal('')]).default(''),
+  saleTo: z.union([isoDate, z.literal('')]).default(''),
+  favourite: z.boolean().default(false),
+  warrantyMonths: z.number().int().min(0).max(240).default(0),
+  trackSerial: z.boolean().default(false),
+  upsell: z.array(z.string().min(1).max(64)).max(6).default([]),
 });
 
 const lineSchema = z.object({
@@ -250,6 +263,7 @@ export function mapClient(r: Row): Client {
     category: r.category,
     openingBalance: r.opening_balance,
     creditLimit: r.credit_limit,
+    priceList: r.price_list ?? '',
     notes: r.notes,
     status: r.status,
     custom: parseCustom(r.custom),
@@ -300,6 +314,42 @@ export function mapService(r: Row): Service {
     })(),
     costPrice: r.cost_price ?? 0,
     reorderLevel: r.reorder_level ?? 0,
+    parentId: r.parent_id ?? null,
+    variantLabel: r.variant_label ?? '',
+    packs: (() => {
+      try {
+        return JSON.parse(r.packs ?? '[]');
+      } catch {
+        return [];
+      }
+    })(),
+    listPrices: (() => {
+      try {
+        return JSON.parse(r.list_prices ?? '{}');
+      } catch {
+        return {};
+      }
+    })(),
+    tiers: (() => {
+      try {
+        return JSON.parse(r.tiers ?? '[]');
+      } catch {
+        return [];
+      }
+    })(),
+    salePrice: r.sale_price ?? 0,
+    saleFrom: r.sale_from ?? '',
+    saleTo: r.sale_to ?? '',
+    favourite: !!r.favourite,
+    warrantyMonths: r.warranty_months ?? 0,
+    trackSerial: !!r.track_serial,
+    upsell: (() => {
+      try {
+        return JSON.parse(r.upsell ?? '[]');
+      } catch {
+        return [];
+      }
+    })(),
     ...(r.on_hand !== undefined ? { onHand: r.on_hand } : {}),
   };
 }

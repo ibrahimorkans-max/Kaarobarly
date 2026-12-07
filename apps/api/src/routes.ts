@@ -26,6 +26,7 @@ import * as people2 from './people2';
 import * as insights from './insights';
 import { addSampleData } from './sample-data';
 import * as prop from './proposals';
+import * as retail from './retail';
 import { buildReport, type ReportFilter } from './reports';
 
 /** Anything with Express-style route methods: the Express app on the server, MiniApp on the phone. */
@@ -117,7 +118,9 @@ export function registerRoutes(app: AppLike, db: Db) {
     res.status(201).json(d.getClient(db, T(req), id));
   });
   app.put('/clients/:id', need('clients.manage'), (req: Req, res: Res) => {
-    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse(req.body)), String(req.params.id));
+    // fields an older app does not send keep their saved values
+    const saved = d.getClient(db, T(req), String(req.params.id));
+    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse({ priceList: saved.priceList, ...req.body })), String(req.params.id));
     db.audit(T(req), req.auth.userId, 'client.update', 'client', String(req.params.id));
     res.json(d.getClient(db, T(req), String(req.params.id)));
   });
@@ -153,9 +156,11 @@ export function registerRoutes(app: AppLike, db: Db) {
   });
   app.put('/services/:id', need('invoices.create'), (req: Req, res: Res) => {
     const id = String(req.params.id);
-    const body = d.serviceSchema.parse(req.body);
-    labels.assertBarcodeFree(db, T(req), body.barcode, id);
     const before = d.ownedRow(db, 'service', T(req), id);
+    // fields an older app does not send (variants, packs, price lists…) keep their saved values
+    const { id: _i, onHand: _o, labelPending: _l, ...saved } = d.mapService(before);
+    const body = d.serviceSchema.parse({ ...saved, ...req.body });
+    labels.assertBarcodeFree(db, T(req), body.barcode, id);
     upsert(db, 'service', T(req), withCustom(T(req), 'item', body), id);
     // a new price means the shelf and product labels are out of date
     if (before.default_price !== body.defaultPrice || (before.mrp ?? 0) !== body.mrp) db.run('update service set label_pending = 1 where id = ?', id);
@@ -472,6 +477,14 @@ export function registerRoutes(app: AppLike, db: Db) {
   app.get('/insights/anomalies', need('reports.view'), (req: Req, res: Res) => res.json(insights.anomalies(db, T(req))));
   app.get('/insights/monthly', need('reports.view'), (req: Req, res: Res) => res.json(insights.monthlyReport(db, T(req), people2.monthSchema.parse(String(req.query.month ?? today().slice(0, 7))), req.query.lang === 'ur' ? 'ur' : 'en')));
 
+  // counter rules: limits per role, manager PINs, and the drawer / reprint / void log
+  app.get('/pos/limits', need('pos.sell'), (req: Req, res: Res) => res.json({ ...retail.posLimits(db, T(req)), mine: retail.limitsFor(db, req.auth), hasPin: retail.hasApprovalPin(db, req.auth) }));
+  app.put('/pos/limits', need('businesses.manage'), (req: Req, res: Res) => res.json(retail.savePosLimits(db, req.auth, retail.limitsSchema.parse(req.body))));
+  app.put('/pos/approval-pin', need('pos.manage'), (req: Req, res: Res) => res.json(retail.setApprovalPin(db, req.auth, retail.pinSchema.parse(req.body).pin)));
+  app.delete('/pos/approval-pin', need('pos.manage'), (req: Req, res: Res) => res.json(retail.clearApprovalPin(db, req.auth)));
+  app.get('/pos/shifts/:id/events', need('pos.sell'), (req: Req, res: Res) => res.json(retail.listEvents(db, T(req), String(req.params.id))));
+  app.post('/pos/shifts/:id/events', need('pos.sell'), (req: Req, res: Res) => res.status(201).json(retail.logEvent(db, req.auth, String(req.params.id), retail.eventSchema.parse(req.body))));
+  app.get('/pos/reprints', need('pos.sell'), (req: Req, res: Res) => res.json({ count: retail.reprints(db, T(req), String(req.query.ref ?? '')) }));
   app.get('/pos/held', need('pos.sell'), (req: Req, res: Res) => res.json(pos.listHeld(db, T(req))));
   app.post('/pos/held', need('pos.sell'), (req: Req, res: Res) => res.status(201).json(pos.holdBill(db, req.auth, pos.holdSchema.parse(req.body))));
   app.delete('/pos/held/:id', need('pos.sell'), (req: Req, res: Res) => {

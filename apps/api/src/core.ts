@@ -304,6 +304,16 @@ create table if not exists plan_request (
   id text primary key, tenant_id text not null references tenant, plan text not null, note text not null default '', phone text not null default '',
   by_name text not null, status text not null default 'open', created_at text not null
 );
+create table if not exists custom_role (
+  id text primary key, tenant_id text not null references tenant, name text not null, base_role text not null,
+  permissions text not null default '[]', discount_limit_bp integer, refund_max integer, created_at text not null
+);
+create table if not exists pos_event (
+  id text primary key, tenant_id text not null references tenant, shift_id text not null, kind text not null,
+  reason text not null default '', ref text not null default '', amount integer not null default 0,
+  by_name text not null, approved_by text not null default '', at text not null
+);
+create index if not exists pos_event_shift on pos_event (shift_id, at);
 create table if not exists type_request (
   id text primary key, tenant_id text not null references tenant, kind text not null check (kind in ('change','add')), business_type text not null, from_type text not null,
   note text not null default '', phone text not null default '', by_name text not null, status text not null default 'open' check (status in ('open','approved','rejected')),
@@ -593,6 +603,20 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['payment', 'pos_shift_id', 'text'],
   ['credit_note', 'pos_shift_id', 'text'],
   ['client_refund', 'pos_shift_id', 'text'],
+  ['client', 'price_list', "text not null default ''"],
+  ['service', 'parent_id', 'text'],
+  ['service', 'variant_label', "text not null default ''"],
+  ['service', 'packs', "text not null default '[]'"],
+  ['service', 'list_prices', "text not null default '{}'"],
+  ['service', 'tiers', "text not null default '[]'"],
+  ['service', 'sale_price', 'integer not null default 0'],
+  ['service', 'sale_from', "text not null default ''"],
+  ['service', 'sale_to', "text not null default ''"],
+  ['service', 'favourite', 'integer not null default 0'],
+  ['service', 'warranty_months', 'integer not null default 0'],
+  ['service', 'track_serial', 'integer not null default 0'],
+  ['service', 'upsell', "text not null default '[]'"],
+  ['app_user', 'custom_role_id', 'text'],
 ];
 
 export abstract class BaseDb {
@@ -720,4 +744,11 @@ export function deterministicId(base: string, n: number): string {
   const key = `${base}#${n}`;
   const hex = [1, 2, 3].map((s) => hash53(key, s).toString(16).padStart(14, '0')).join('').slice(0, 32);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${((parseInt(hex[16], 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Portable slow hash for short approval PINs (works on the phone too; not for passwords). */
+export function pinHash(salt: string, pin: string): string {
+  let h = `${salt}:${pin}`;
+  for (let i = 0; i < 4000; i++) h = hash53(h, i).toString(36) + salt;
+  return hash53(h, 7).toString(36) + hash53(h, 11).toString(36);
 }

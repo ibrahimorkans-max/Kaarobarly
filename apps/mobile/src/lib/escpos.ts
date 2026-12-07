@@ -93,7 +93,7 @@ class EscPos extends Bytes {
 export const colsFor = (widthMm: 58 | 80) => (widthMm === 58 ? 32 : 48);
 
 /** A counter receipt for an ESC/POS printer. */
-export function receiptEscPos(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string }, widthMm: 58 | 80, openDrawer = false): Uint8Array {
+export function receiptEscPos(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string; duplicate?: boolean }, widthMm: 58 | 80, openDrawer = false): Uint8Array {
   const { invoice: i, business: b } = d;
   const m = (v: number) => formatMoney(v, i.currency, i.currencyPrecision);
   const p = new EscPos(colsFor(widthMm));
@@ -102,6 +102,7 @@ export function receiptEscPos(d: { invoice: Invoice; payments: Payment[]; busine
   if (b.address) p.wrap(b.address);
   if (b.phone) p.line(b.phone);
   if (b.ntn) p.line(`NTN ${b.ntn}`);
+  if (d.duplicate) p.bold(true).size(2).line('DUPLICATE').size(1).bold(false);
   p.align('left').rule();
   p.pair('Receipt', i.number ?? '');
   p.pair('Date', `${i.issueDate} ${new Date().toTimeString().slice(0, 5)}`);
@@ -110,6 +111,7 @@ export function receiptEscPos(d: { invoice: Invoice; payments: Payment[]; busine
   p.rule();
   for (const l of i.lines) {
     p.bold(true).wrap(l.name).bold(false);
+    if (l.description) p.wrap(`  ${l.description}`);
     p.pair(`  ${qtyToString(l.qty)} x ${m(l.unitPrice)}`, m(l.lineTotal ?? Math.round((l.qty * l.unitPrice) / 1000)));
   }
   p.rule();
@@ -147,7 +149,7 @@ export function kotEscPos(kots: Kot[], widthMm: 58 | 80): Uint8Array {
 export function zReportEscPos(z: ZReport, b: BusinessProfile, widthMm: 58 | 80): Uint8Array {
   const m = (v: number) => formatMoney(v, z.currency, z.currencyPrecision);
   const p = new EscPos(colsFor(widthMm));
-  p.align('center').bold(true).line(b.tradingName || b.legalName).size(2).line('Z-REPORT').size(1).bold(false).align('left').rule();
+  p.align('center').bold(true).line(b.tradingName || b.legalName).size(2).line(z.shift.status === 'open' ? 'X-REPORT' : 'Z-REPORT').size(1).bold(false).align('left').rule();
   p.pair('Cashier', z.shift.openedByName).pair('Opened', z.shift.openedAt.slice(0, 16).replace('T', ' '));
   if (z.shift.closedAt) p.pair('Closed', z.shift.closedAt.slice(0, 16).replace('T', ' '));
   p.rule().pair('Sales', String(z.sales)).bold(true).pair('Sales total', m(z.salesTotal)).bold(false);
@@ -251,4 +253,11 @@ export function toBase64(bytes: Uint8Array): string {
     out += chars[(n >> 18) & 63] + chars[(n >> 12) & 63] + (i + 1 < bytes.length ? chars[(n >> 6) & 63] : '=') + (i + 2 < bytes.length ? chars[n & 63] : '=');
   }
   return out;
+}
+
+/** Just open the cash drawer wired to the receipt printer. */
+export function drawerEscPos(widthMm: 58 | 80): Uint8Array {
+  const p = new EscPos(colsFor(widthMm));
+  p.drawer();
+  return p.bytes();
 }

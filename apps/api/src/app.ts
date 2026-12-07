@@ -32,6 +32,7 @@ import { portalInvoice, portalPage } from './portal';
 import * as ai from './ai';
 import * as saas from './saas';
 import * as ed from './editions';
+import * as retail from './retail';
 import { errorResponse } from './perm';
 import { type ReportFilter } from './reports';
 import { registerRoutes, upsert } from './routes';
@@ -134,9 +135,12 @@ export function createApp(db: Db) {
     q: String(req.query.q ?? '').trim(),
   });
 
+  /** a custom role travels in the token so every route checks its permissions */
+  const customPerms = (u: Row) => (u.custom_role_id ? { perms: retail.permsForUser(db, u as any) } : {});
+
   function userDto(u: Row): User {
     const tenant = db.get('select name from tenant where id = ?', u.tenant_id)!;
-    return { id: u.id, name: u.name, email: u.email, role: u.role, permissions: permissionsFor(u.role), tenantName: tenant.name, tenantId: u.tenant_id, isPlatformAdmin: saas.isPlatformAdmin(u.email), phone: u.phone ?? '', emailVerified: !!u.email_verified, phoneVerified: !!u.phone_verified };
+    return { id: u.id, name: u.name, email: u.email, role: u.role, permissions: retail.permsForUser(db, u as any), tenantName: tenant.name, tenantId: u.tenant_id, isPlatformAdmin: saas.isPlatformAdmin(u.email), phone: u.phone ?? '', emailVerified: !!u.email_verified, phoneVerified: !!u.phone_verified };
   }
 
   function openSession(u: Row, deviceName: string) {
@@ -147,7 +151,7 @@ export function createApp(db: Db) {
       'insert into auth_session (id, tenant_id, user_id, refresh_hash, device_name, expires_at, created_at, last_used_at) values (?,?,?,?,?,?,?,?)',
       sessionId, u.tenant_id, u.id, hashToken(refresh), deviceName, expires, now(), now(),
     );
-    const accessToken = signAccess({ userId: u.id, tenantId: u.tenant_id, role: u.role, sessionId, name: u.name });
+    const accessToken = signAccess({ userId: u.id, tenantId: u.tenant_id, role: u.role, sessionId, name: u.name, ...customPerms(u) });
     return { accessToken, refreshToken: `${sessionId}.${refresh}`, user: userDto(u) };
   }
 
@@ -267,7 +271,7 @@ export function createApp(db: Db) {
     const next = newRefreshToken();
     db.run('update auth_session set refresh_hash = ?, last_used_at = ? where id = ?', hashToken(next), now(), s.id);
     res.json({
-      accessToken: signAccess({ userId: u.id, tenantId: u.tenant_id, role: u.role, sessionId: s.id, name: u.name }),
+      accessToken: signAccess({ userId: u.id, tenantId: u.tenant_id, role: u.role, sessionId: s.id, name: u.name, ...customPerms(u) }),
       refreshToken: `${s.id}.${next}`,
       user: userDto(u),
     });
@@ -322,7 +326,19 @@ export function createApp(db: Db) {
   // ------------------------------------------------------------ team
 
   app.get('/users', need('users.manage'), (req, res) => {
-    res.json(db.all('select id, name, email, role, status from app_user where tenant_id = ? order by created_at', T(req)));
+    res.json(db.all('select id, name, email, role, status, custom_role_id as customRoleId from app_user where tenant_id = ? order by created_at', T(req)));
+  });
+  // custom roles: the owner picks permissions and counter limits; team members get them on next sign-in
+  app.get('/roles', need('users.manage'), (req, res) => res.json(retail.listRoles(db, T(req))));
+  app.post('/roles', need('users.manage'), (req, res) => res.status(201).json(retail.saveRole(db, req.auth, retail.roleSchema.parse(req.body))));
+  app.put('/roles/:id', need('users.manage'), (req, res) => res.json(retail.saveRole(db, req.auth, retail.roleSchema.parse(req.body), String(req.params.id))));
+  app.delete('/roles/:id', need('users.manage'), (req, res) => {
+    retail.deleteRole(db, req.auth, String(req.params.id));
+    res.status(204).end();
+  });
+  app.put('/users/:id/custom-role', need('users.manage'), (req, res) => {
+    retail.assignRole(db, req.auth, String(req.params.id), z.object({ roleId: z.string().nullable() }).parse(req.body).roleId);
+    res.json({ ok: true });
   });
 
   app.post('/users', need('users.manage'), (req, res) => {

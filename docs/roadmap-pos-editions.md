@@ -178,8 +178,14 @@ Priority from the spec: M = MVP, S = phase 2, C = phase 3.
    - Still open: customers and numbering kept apart per business type (today every type shares one customer list).
 6. Sidebar styles that follow the navigation style. ✅ done
 
-**Batch 2** — retail: variants, units of measure, price lists, item notes, duplicate reprint, credit limits,
-reason codes, X-report, no-sale log, manager PIN override, custom roles with limits.
+**Batch 2** — retail. ✅ done
+- Variants (each with its own stock and barcode, shown once at the counter), packs sold as one (carton of 12), wholesale and member price lists per customer, quantity prices, scheduled sale prices (lowest price wins).
+- Item notes, serial/IMEI with warranty date on the receipt, favourites, Urdu names, upsell suggestions, F-keys on the web counter.
+- Order types (walk-in, takeaway, pickup, drive-thru, delivery with a charge), equal split 2/3/4 ways.
+- Counter rules: discount and refund limits per role, reason codes, stop sales below cost; a manager PIN approves anything over the limit, including udhaar over the customer's credit limit.
+- Duplicate reprint (marked DUPLICATE), no-sale drawer log, counter log on the shift, X-report while the shift is open, cash count by notes and coins.
+- Custom roles: named permission sets with their own counter limits, assigned in Team.
+- Known: a pack price that does not divide evenly loses a few paisa on the bill (e.g. Rs 3,400 for 12 bills as Rs 3,399.96).
 
 **Batch 3** — restaurant: floor plan with colour states, move/merge tables, covers, token numbers,
 KDS bump and timers, cancel KOT, menus by time, 86 sync, riders and delivery charges, table QR ordering.

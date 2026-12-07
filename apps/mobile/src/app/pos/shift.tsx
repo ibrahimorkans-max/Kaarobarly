@@ -7,7 +7,7 @@ import { useAuth, useToast } from '@/lib/app-context';
 import { zReportHtml, type Paper } from '@/lib/pdf';
 import { zReportEscPos } from '@/lib/escpos';
 import { getPrinters, sendBytes } from '@/lib/printer';
-import { POS_TENDER_LABELS, formatMoney, parseMoney, type BusinessProfile, type PosShift, type ZReport } from '@/lib/shared';
+import { PKR_DENOMINATIONS, POS_EVENT_LABELS, POS_TENDER_LABELS, formatMoney, moneyToInput, parseMoney, type BusinessProfile, type PosEvent, type PosShift, type ZReport } from '@/lib/shared';
 
 /** A shift's running Z-report: cash in/out, and closing with a blind count of the drawer. */
 export default function ShiftScreen() {
@@ -28,8 +28,12 @@ export default function ShiftScreen() {
   const [counted, setCounted] = useState('');
   const [busy, setBusy] = useState(false);
   const [print, setPrint] = useState(false);
+  // count by notes and coins; the total fills "Cash counted"
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const events = useApi<PosEvent[]>(z ? `/pos/shifts/${z.shift.id}/events` : null);
   const business = businesses.data?.find((b) => b.id === z?.shift.businessId) ?? businesses.data?.[0];
   const p = z?.currencyPrecision ?? 2;
+  const noteTotal = PKR_DENOMINATIONS.reduce((s, d) => s + d * (parseInt(notes[d] || '0', 10) || 0), 0) * 10 ** p;
   const m = (v: number) => formatMoney(v, z?.currency ?? 'PKR', p);
   const build = useCallback((paper: Paper) => (z && business ? zReportHtml(z, business, paper) : ''), [z, business]);
 
@@ -117,7 +121,20 @@ export default function ShiftScreen() {
                 </Txt>
               ))}
             </Section>
-            <Btn kind="secondary" icon="print-outline" title="Print Z-report" onPress={() => setPrint(true)} />
+            {!!events.data?.length && (
+              <Section title="Counter log">
+                {events.data.map((e) => (
+                  <Txt key={e.id} v="small">
+                    {dt(e.at, true)} · {POS_EVENT_LABELS[e.kind]}
+                    {e.ref ? ` · ${e.ref}` : ''}
+                    {e.amount ? ` · ${m(e.amount)}` : ''}
+                    {e.reason ? ` · ${e.reason}` : ''} · {e.byName}
+                    {e.approvedBy ? ` (approved by ${e.approvedBy})` : ''}
+                  </Txt>
+                ))}
+              </Section>
+            )}
+            <Btn kind="secondary" icon="print-outline" title={open ? 'Print X-report (mid-shift)' : 'Print Z-report'} onPress={() => setPrint(true)} />
             {open && (
               <Row gap={10}>
                 <Btn style={{ flex: 1 }} kind="secondary" icon="swap-vertical-outline" title="Cash in / out" onPress={() => setSheet('move')} />
@@ -137,6 +154,30 @@ export default function ShiftScreen() {
       </Sheet>
       <Sheet visible={sheet === 'close'} title="Close the shift" onClose={() => setSheet('')}>
         <Txt v="sub">Count every note and coin in the drawer and enter the total. You will see the difference after closing.</Txt>
+        {z?.currency === 'PKR' && (
+          <>
+            <Txt v="label">Count by notes and coins (optional)</Txt>
+            <Row gap={6} style={{ flexWrap: 'wrap' }}>
+              {PKR_DENOMINATIONS.map((d) => (
+                <Field
+                  key={d}
+                  style={{ width: 92 }}
+                  label={`Rs ${d} ×`}
+                  keyboardType="number-pad"
+                  placeholder="0"
+                  value={notes[d] ?? ''}
+                  onChangeText={(v) => {
+                    const next = { ...notes, [d]: v.replace(/D/g, '') };
+                    setNotes(next);
+                    const t = PKR_DENOMINATIONS.reduce((s, x) => s + x * (parseInt(next[x] || '0', 10) || 0), 0) * 10 ** p;
+                    setCounted(t ? moneyToInput(t, p) : '');
+                  }}
+                />
+              ))}
+            </Row>
+            {noteTotal > 0 && <Txt style={{ fontWeight: '700' }}>Notes and coins: {m(noteTotal)}</Txt>}
+          </>
+        )}
         <Field label="Cash counted" money value={counted} onChangeText={setCounted} placeholder="0" />
         <Btn icon="lock-closed-outline" title="Close shift" onPress={close} loading={busy} />
         <Txt v="small">A shortage or excess is booked as Cash over/short.</Txt>
@@ -145,7 +186,7 @@ export default function ShiftScreen() {
         <DocumentViewer
           visible={print}
           onClose={() => setPrint(false)}
-          title="Z-report"
+          title={open ? 'X-report' : 'Z-report'}
           fileName={`z-report-${z?.shift.openedAt.slice(0, 10)}`}
           build={build}
           defaultPaper="thermal"
