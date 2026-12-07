@@ -78,6 +78,7 @@ export default function More() {
         {on('reports') && <MenuRow icon="trending-up-outline" title="Profit & Loss · Cash Flow" sub="Is the business making money?" onPress={() => router.push('/statements')} />}
         {on('multiCurrency') && <MenuRow icon="globe-outline" title="Exchange Rates" sub={`Multi-currency ${lower(t('invoices'))} and accounts`} onPress={() => router.push('/rates')} />}
         {on('quotations') && <MenuRow icon="document-outline" title={t('quotations')} sub={`Price quotes you can turn into ${lower(t('invoices'))}`} onPress={() => router.push('/quotations')} />}
+        {on('quotations') && <MenuRow icon="briefcase-outline" title="Project proposals" sub="Features, a price for each, milestones; accept to make the invoices" onPress={() => router.push('/proposals')} />}
         {on('recurring') && <MenuRow icon="repeat-outline" title={`Recurring ${t('invoices')}`} sub="Schedules, and drafts awaiting approval" onPress={() => router.push('/recurring')} />}
         {on('reports') && <MenuRow icon="bar-chart-outline" title="Reports" sub={`Collections, ${lower(t('clients'))}, ${lower(t('items'))} · PDF & Excel`} onPress={() => router.push('/reports')} />}
         <MenuRow icon="pricetags-outline" title={t('items')} sub="Your catalogue and default prices" onPress={() => router.push('/services')} />

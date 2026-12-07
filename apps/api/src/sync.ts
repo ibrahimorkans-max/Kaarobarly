@@ -16,6 +16,8 @@ export const SYNC_TABLES = [
   'invoice',
   'installment',
   'quotation',
+  'proposal',
+  'invoice_version',
   'recurring_invoice',
   'payment',
   'payment_allocation',

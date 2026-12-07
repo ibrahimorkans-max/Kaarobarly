@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PROPOSAL_TEMPLATES } from '../../../packages/shared/src/index';
 import { now, today, uid, type Db } from './core';
 import * as acc from './accounts';
 import * as d from './domain';
@@ -24,6 +25,7 @@ import * as fin2 from './finance2';
 import * as people2 from './people2';
 import * as insights from './insights';
 import { addSampleData } from './sample-data';
+import * as prop from './proposals';
 import { buildReport, type ReportFilter } from './reports';
 
 /** Anything with Express-style route methods: the Express app on the server, MiniApp on the phone. */
@@ -646,6 +648,17 @@ export function registerRoutes(app: AppLike, db: Db) {
     pur.deletePurchase(db, req.auth, String(req.params.id));
     res.json({ ok: true });
   });
+
+  // ------------------------------------------------------------ project proposals (freelancers)
+
+  app.get('/proposals/templates', need('invoices.view'), (_req: Req, res: Res) => res.json(PROPOSAL_TEMPLATES));
+  app.get('/proposals', need('invoices.view'), (req: Req, res: Res) => res.json(prop.listProposals(db, T(req), req.query.status ? String(req.query.status) : undefined)));
+  app.get('/proposals/:id', need('invoices.view'), (req: Req, res: Res) => res.json(prop.getProposal(db, T(req), String(req.params.id))));
+  app.post('/proposals', need('invoices.create'), (req: Req, res: Res) => res.status(201).json(prop.saveProposal(db, req.auth, prop.proposalSchema.parse(req.body))));
+  app.put('/proposals/:id', need('invoices.create'), (req: Req, res: Res) => res.json(prop.saveProposal(db, req.auth, prop.proposalSchema.parse(req.body), String(req.params.id))));
+  app.post('/proposals/:id/status', need('invoices.create'), (req: Req, res: Res) => res.json(prop.setProposalStatus(db, req.auth, String(req.params.id), prop.statusSchema.parse(req.body).status)));
+  app.post('/proposals/:id/accept', need('invoices.create'), (req: Req, res: Res) => res.json(prop.acceptProposal(db, req.auth, String(req.params.id), can(req, 'payments.verify'))));
+  app.delete('/proposals/:id', need('invoices.create'), (req: Req, res: Res) => res.json(prop.deleteProposal(db, req.auth, String(req.params.id))));
 
   // ------------------------------------------------------------ quotations
 

@@ -14,3 +14,4 @@ export * from './barcode';
 export * from './labels';
 export * from './stockplus';
 export * from './growth';
+export * from './proposals';

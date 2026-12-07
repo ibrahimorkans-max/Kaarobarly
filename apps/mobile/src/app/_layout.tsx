@@ -60,6 +60,8 @@ function Navigation() {
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />
           <Stack.Screen name="clients" options={{ title: 'Clients' }} />
           <Stack.Screen name="quotations" options={{ title: 'Quotations' }} />
+          <Stack.Screen name="proposals" options={{ title: 'Project proposals' }} />
+          <Stack.Screen name="proposal/[id]" options={{ title: 'Proposal' }} />
           <Stack.Screen name="quotation/new" options={{ title: 'New Quotation' }} />
           <Stack.Screen name="quotation/[id]" options={{ title: 'Quotation' }} />
           <Stack.Screen name="recurring/index" options={{ title: 'Recurring Invoices' }} />

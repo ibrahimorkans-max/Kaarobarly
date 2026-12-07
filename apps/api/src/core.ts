@@ -321,6 +321,14 @@ create table if not exists pos_held (
   id text primary key, tenant_id text not null references tenant, name text not null, client_id text, lines text not null,
   bill_discount integer not null default 0, by_name text not null, created_at text not null
 );
+create table if not exists proposal (
+  id text primary key, tenant_id text not null references tenant, business_id text not null, client_id text not null, number text not null,
+  title text not null, summary text not null default '', requirements text not null default '', sections text not null default '[]',
+  milestones text not null default '[]', timeline_days integer not null default 0, discount integer not null default 0,
+  issue_date text not null, valid_until text not null, terms text not null default '', notes text not null default '',
+  currency text not null, currency_precision integer not null, status text not null default 'draft', invoice_ids text not null default '[]',
+  accepted_at text, created_by text not null, created_at text not null, updated_at text not null, unique (tenant_id, number)
+);
 create table if not exists invoice_version (
   id text primary key, tenant_id text not null, invoice_id text not null, version integer not null, snapshot text not null,
   reason text not null default '', edited_by_name text not null default '', created_at text not null

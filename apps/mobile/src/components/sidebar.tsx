@@ -25,6 +25,7 @@ function groups(t: (k: TermKey) => string): Group[] {
         { icon: 'restaurant-outline', title: 'Restaurant', href: '/restaurant', mod: 'restaurant' },
         { icon: 'document-text-outline', title: t('invoices'), href: '/invoices' },
         { icon: 'document-outline', title: t('quotations'), href: '/quotations', mod: 'quotations' },
+        { icon: 'briefcase-outline', title: 'Proposals', href: '/proposals', mod: 'quotations' },
         { icon: 'people-outline', title: t('clients'), href: '/clients' },
         { icon: 'cash-outline', title: 'Payments', href: '/payments', mod: 'payments' },
         { icon: 'alarm-outline', title: 'Collections', href: '/collections' },

@@ -23,6 +23,8 @@ import {
   type ZReport,
   POS_TENDER_LABELS,
   type Payslip,
+  type Proposal,
+  milestoneAmounts,
   type Purchase,
   type Quotation,
   type ReportData,
@@ -1093,4 +1095,61 @@ export async function sharePdf(html: string, paper: Paper, title: string) {
   const { uri } = await Print.printToFileAsync({ html, width: PAPER_SIZE[paper].width, height: PAPER_SIZE[paper].height });
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
   await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: title });
+}
+
+/** A project proposal: scope by section, a price per feature, optional extras, milestones and terms. */
+export function proposalHtml(p: Proposal, b: BusinessProfile, c: Client | null, paper: Paper = 'A4', template?: InvoiceTemplate): string {
+  const m = (v: number) => formatMoney(v, p.currency, p.currencyPrecision);
+  const parts = milestoneAmounts(p.total, p.milestones);
+  if (isThermal(paper)) {
+    const body = `<div class="page">${thermalTop(b, 'PROPOSAL')}
+      <table>${trow('No.', esc(p.number))}${trow('Date', fd(p.issueDate))}${trow('Valid until', fd(p.validUntil))}</table><div class="rule"></div>
+      <div><b>${esc(p.title)}</b><br/>For: ${esc(p.clientName)}</div><div class="rule"></div>
+      ${p.sections.map((s) => `<div><b>${esc(s.name)}</b></div><table>${s.features.map((f) => trow(`${esc(f.name)}${f.optional ? (f.included ? ' (extra)' : ' (optional)') : ''}`, m(f.price))).join('')}</table>`).join('')}
+      <div class="rule"></div><table>${p.discount ? trow('Discount', `-${m(p.discount)}`) : ''}${trow('TOTAL', m(p.total), 'big')}${p.days ? trow('Timeline', `${p.days} days`) : ''}</table>
+      ${p.milestones.length ? `<div class="rule"></div><table>${p.milestones.map((x, i) => trow(`${esc(x.name)} ${x.percent}%`, m(parts[i] ?? 0))).join('')}</table>` : ''}
+      <div class="rule"></div><div class="c">${b.invoiceFooter ? nl(b.invoiceFooter) : 'Thank you!'}</div></div>`;
+    return localize(shell(`Proposal ${p.number}`, paper, thermalCss(paper), body, ''), b.docLanguage ?? 'en');
+  }
+  const chosen: InvoiceTemplate = template ?? b.invoiceTemplate ?? 'amber';
+  const sections = p.sections
+    .filter((s) => s.features.length)
+    .map(
+      (s) => `<tr class="sec"><td colspan="3"><b>${esc(s.name)}</b></td></tr>${s.features
+        .map(
+          (f) => `<tr class="${f.optional && !f.included ? 'opt' : ''}"><td><b>${esc(f.name)}</b>${f.optional ? ` <span class="tag">${f.included ? 'Extra · chosen' : 'Optional'}</span>` : ''}${f.description ? `<div class="muted">${esc(f.description)}</div>` : ''}</td><td class="r">${f.days ? `${f.days} d` : ''}</td><td class="r"><b>${m(f.price)}</b></td></tr>`,
+        )
+        .join('')}`,
+    )
+    .join('');
+  const ms = p.milestones.length
+    ? `<div class="extra"><div class="label">Payment milestones</div><table class="items"><tr><th>#</th><th>Milestone</th><th>When</th><th class="r">Share</th><th class="r">Amount</th></tr>${p.milestones
+        .map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td class="muted">${esc(x.when)}</td><td class="r">${x.percent}%</td><td class="r"><b>${m(parts[i] ?? 0)}</b></td></tr>`)
+        .join('')}</table></div>`
+    : '';
+  const css = `${SLIP_CSS}
+.items tr.sec td { background: var(--l3); color: var(--d); padding-top: 9px; }
+.items tr.opt td { opacity: .62; }
+.tag { display: inline-block; font-size: .72em; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--a); color: var(--a); vertical-align: middle; }
+.req { white-space: pre-wrap; }`;
+  const body = `<div class="page">${slipHero(b, 'PROJECT PROPOSAL', `${esc(p.number)} · ${fd(p.issueDate)}`)}
+    <div class="float"><div style="min-width:0"><div class="label">${esc(p.title)}</div><div class="big">${m(p.total)}</div><div class="words">${amountInWords(p.total, p.currencyPrecision, p.currency)}</div></div>
+      <div class="stamp">${p.days ? `${p.days} DAYS` : 'PROPOSAL'}<small>Valid until ${fd(p.validUntil)}</small></div></div>
+    <div class="grid">
+      <div class="tl"><div class="label">Prepared for</div><b>${esc(c?.name ?? p.clientName)}</b><span class="muted">${[esc(c?.contactPerson), esc(c?.phone), esc(c?.email)].filter(Boolean).join(' · ')}</span></div>
+      <div class="tl"><div class="label">Prepared by</div><b>${esc(b.ownerName || b.tradingName || b.legalName)}</b><span class="muted">${[esc(b.phone), esc(b.email)].filter(Boolean).join(' · ')}</span></div>
+    </div>
+    <div class="in">
+      ${p.summary ? `<div class="extra"><div class="label">Overview</div><div>${nl(p.summary)}</div></div>` : ''}
+      ${p.requirements ? `<div class="extra"><div class="label">Requirements</div><div class="req">${nl(p.requirements)}</div></div>` : ''}
+      <div class="extra"><div class="label">Scope and price</div><table class="items"><tr><th>Feature</th><th class="r">Time</th><th class="r">Price</th></tr>${sections}
+        <tr><td colspan="2" class="r">Features included</td><td class="r">${m(p.subtotal)}</td></tr>
+        ${p.discount ? `<tr><td colspan="2" class="r">Discount</td><td class="r">-${m(p.discount)}</td></tr>` : ''}
+        <tr><td colspan="2" class="r"><b>Total</b></td><td class="r"><b>${m(p.total)}</b></td></tr></table>
+        ${p.optionalAvailable > 0 ? `<div class="muted" style="margin-top:6px">Optional extras worth ${m(p.optionalAvailable)} can be added on request.</div>` : ''}</div>
+      ${ms}
+      ${tailHtml(p.terms, b)}
+      ${simpleSig(b)}</div>
+    <div class="grow"></div>${slipFooter(b)}</div>`;
+  return localize(shell(`Proposal ${p.number}`, paper, css, body, colorVars(chosen, chosen === (b.invoiceTemplate ?? 'amber') ? b.accentColor : '')), b.docLanguage ?? 'en');
 }
