@@ -171,11 +171,12 @@ Priority from the spec: M = MVP, S = phase 2, C = phase 3.
 
 **Batch 1 (now)**
 1. POS quick sale: automatic slip on any printer, change-due screen, one-tap cash, back to products. ✅ done
-2. Purchases: Paid / Unpaid / Partially paid / Installments status, part payments, payment history, supplier statement.
-3. Invoice versions: edit a final invoice, keep every old version, history and "Revised v2" on the PDF.
-4. Freelancer project proposals: requirements, feature list with price per feature, optional features, milestones, templates.
-5. Business editions: lock, requests, owner approval and add-on pricing, per-business modules, switcher.
-6. Sidebar styles that follow the navigation style.
+2. Purchases: Paid / Unpaid / Partially paid / Installments status, part payments, payment history, supplier statement. ✅ done
+3. Invoice versions: edit a final invoice, keep every old version, history and "Revised v2" on the PDF. ✅ done
+4. Freelancer project proposals: requirements, feature list with price per feature, optional features, milestones, templates. ✅ done
+5. Business editions: lock, requests, owner approval and add-on pricing, per-type modules/wording/fields, switcher. ✅ done
+   - Still open: customers and numbering kept apart per business type (today every type shares one customer list).
+6. Sidebar styles that follow the navigation style. ✅ done
 
 **Batch 2** — retail: variants, units of measure, price lists, item notes, duplicate reprint, credit limits,
 reason codes, X-report, no-sale log, manager PIN override, custom roles with limits.
