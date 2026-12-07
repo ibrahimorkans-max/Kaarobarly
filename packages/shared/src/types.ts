@@ -345,6 +345,11 @@ export interface Service {
   trackSerial: boolean;
   /** items customers often buy with this one */
   upsell: string[];
+  /** on the menu from/to "HH:MM" ('' = all day) */
+  availFrom: string;
+  availTo: string;
+  /** sold out ("86") on this date */
+  soldOutOn: string;
 }
 
 export interface InvoiceLine {

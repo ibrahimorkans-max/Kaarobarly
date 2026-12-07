@@ -27,6 +27,7 @@ import * as insights from './insights';
 import { addSampleData } from './sample-data';
 import * as prop from './proposals';
 import * as retail from './retail';
+import * as restaurant from './restaurant';
 import { buildReport, type ReportFilter } from './reports';
 
 /** Anything with Express-style route methods: the Express app on the server, MiniApp on the phone. */
@@ -429,6 +430,13 @@ export function registerRoutes(app: AppLike, db: Db) {
   app.post('/orders/:id/kot', need('pos.sell'), (req: Req, res: Res) => res.status(201).json(growth.sendToKitchen(db, req.auth, String(req.params.id))));
   app.post('/orders/:id/cancel', need('pos.manage'), (req: Req, res: Res) => res.json(growth.cancelOrder(db, req.auth, String(req.params.id), z.object({ reason: z.string().trim().max(200).default('') }).parse(req.body ?? {}).reason)));
   app.get('/kots', need('pos.sell'), (req: Req, res: Res) => res.json(growth.listKots(db, T(req), String(req.query.section ?? ''))));
+  app.get('/restaurant/settings', need('pos.sell'), (req: Req, res: Res) => res.json(growth.getRestaurant(db, T(req))));
+  app.put('/restaurant/settings', need('pos.manage'), (req: Req, res: Res) => res.json(restaurant.saveRestaurant(db, req.auth, restaurant.restaurantSchema.parse(req.body))));
+  app.get('/restaurant/riders', need('pos.sell'), (req: Req, res: Res) => res.json(restaurant.riderReport(db, T(req), String(req.query.date ?? '') || today())));
+  app.post('/orders/:id/merge', need('pos.sell'), (req: Req, res: Res) => res.json(restaurant.mergeOrders(db, req.auth, String(req.params.id), z.object({ from: z.string().min(1) }).parse(req.body).from)));
+  app.post('/orders/:id/void', need('pos.sell'), (req: Req, res: Res) => res.json(restaurant.voidLine(db, req.auth, String(req.params.id), restaurant.voidSchema.parse(req.body))));
+  app.post('/kots/recall', need('pos.sell'), (req: Req, res: Res) => res.json(restaurant.recallKot(db, req.auth)));
+  app.put('/services/:id/sold-out', need('pos.sell'), (req: Req, res: Res) => res.json(restaurant.setSoldOut(db, req.auth, String(req.params.id), restaurant.soldOutSchema.parse(req.body))));
   app.post('/kots/:id/status', need('pos.sell'), (req: Req, res: Res) => res.json(growth.setKotStatus(db, req.auth, String(req.params.id), z.object({ status: z.enum(['new', 'ready', 'served']) }).parse(req.body).status)));
 
   // ------------------------------------------------------------ appointments

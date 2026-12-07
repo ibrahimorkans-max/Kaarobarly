@@ -135,6 +135,9 @@ export const serviceSchema = z.object({
   warrantyMonths: z.number().int().min(0).max(240).default(0),
   trackSerial: z.boolean().default(false),
   upsell: z.array(z.string().min(1).max(64)).max(6).default([]),
+  availFrom: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 07:30'), z.literal('')]).default(''),
+  availTo: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 23:00'), z.literal('')]).default(''),
+  soldOutOn: z.union([isoDate, z.literal('')]).default(''),
 });
 
 const lineSchema = z.object({
@@ -350,6 +353,9 @@ export function mapService(r: Row): Service {
         return [];
       }
     })(),
+    availFrom: r.avail_from ?? '',
+    availTo: r.avail_to ?? '',
+    soldOutOn: r.sold_out_on ?? '',
     ...(r.on_hand !== undefined ? { onHand: r.on_hand } : {}),
   };
 }

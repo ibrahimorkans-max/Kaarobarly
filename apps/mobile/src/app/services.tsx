@@ -54,8 +54,11 @@ interface Form {
   upsell: string[];
   parentId: string | null;
   variantLabel: string;
+  availFrom: string;
+  availTo: string;
 }
-const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [], wholesale: '', member: '', packs: '', tiers: '', salePrice: '', saleFrom: '', saleTo: '', favourite: false, warranty: '', serial: false, upsell: [], parentId: null, variantLabel: '' };
+const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [], wholesale: '', member: '', packs: '', tiers: '', salePrice: '', saleFrom: '', saleTo: '', favourite: false, warranty: '', serial: false, upsell: [], parentId: null, variantLabel: '', availFrom: '', availTo: '' };
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const num = (s: string) => s.replace(/,/g, '').trim();
 const EXAMPLES = ['Software Development', 'Consultancy', 'Laboratory Testing', 'Weighbridge Services', 'Transportation', 'Installation', 'Maintenance', 'Technical Support'];
 
@@ -167,6 +170,8 @@ export default function Services() {
       upsell: s.upsell ?? [],
       parentId: s.parentId ?? null,
       variantLabel: s.variantLabel ?? '',
+      availFrom: s.availFrom ?? '',
+      availTo: s.availTo ?? '',
     });
 
   async function save() {
@@ -217,7 +222,10 @@ export default function Services() {
         return { minQty: q, price: money(price, 'Quantity price') };
       });
       const listPrices = { ...(form.wholesale.trim() ? { wholesale: money(form.wholesale, 'Wholesale price') } : {}), ...(form.member.trim() ? { member: money(form.member, 'Member price') } : {}) };
-      const selling = { listPrices, packs, tiers, salePrice: money(form.salePrice, 'Sale price'), saleFrom: form.salePrice.trim() ? form.saleFrom : '', saleTo: form.salePrice.trim() ? form.saleTo : '', favourite: form.favourite, warrantyMonths: Math.max(0, Math.min(240, Math.floor(Number(form.warranty) || 0))), trackSerial: form.serial, upsell: form.upsell, parentId: form.parentId, variantLabel: form.variantLabel.trim() };
+      for (const t of [form.availFrom, form.availTo]) if (t.trim() && !TIME.test(t.trim())) throw new Error('Menu hours: write times like 07:00 or 23:30');
+      const selling = {
+        availFrom: form.availFrom.trim(),
+        availTo: form.availTo.trim(), listPrices, packs, tiers, salePrice: money(form.salePrice, 'Sale price'), saleFrom: form.salePrice.trim() ? form.saleFrom : '', saleTo: form.salePrice.trim() ? form.saleTo : '', favourite: form.favourite, warrantyMonths: Math.max(0, Math.min(240, Math.floor(Number(form.warranty) || 0))), trackSerial: form.serial, upsell: form.upsell, parentId: form.parentId, variantLabel: form.variantLabel.trim() };
       const body = { modifiers, kitchenSection: form.section.trim(), recipe, maxLevel, packSize, preferredSupplierId: form.supplierId, trackBatches: form.batches, expiryWarnDays, nameUr: form.nameUr.trim(), mrp, trackStock: form.trackStock, sku: form.sku.trim(), barcode: form.barcode.trim(), costPrice, reorderLevel, name: form.name.trim(), category: form.category.trim(), description: form.description.trim(), defaultPrice: price, unit: form.unit.trim(), taxRateBp: tax, defaultDiscountBp: discount, status: form.status, itemType: form.itemType, custom: form.custom, ...selling };
       await api(form.id ? `/services/${form.id}` : '/services', { method: form.id ? 'PUT' : 'POST', body });
       toast(form.id ? `${t('item')} updated` : `${t('item')} added`);
@@ -328,6 +336,11 @@ export default function Services() {
         {on('restaurant') && (
           <>
             <Field label="Kitchen section" value={form?.section ?? ''} onChangeText={(v) => set({ section: v })} placeholder="Kitchen, Bar, Tandoor (empty = not cooked)" />
+            <Row gap={10} style={{ alignItems: 'flex-start' }}>
+              <Field style={{ flex: 1 }} label="On the menu from" placeholder="All day" value={form?.availFrom ?? ''} onChangeText={(v) => set({ availFrom: v.replace(/[^\d:]/g, '').slice(0, 5) })} keyboardType="numbers-and-punctuation" />
+              <Field style={{ flex: 1 }} label="Until" placeholder="e.g. 11:30" value={form?.availTo ?? ''} onChangeText={(v) => set({ availTo: v.replace(/[^\d:]/g, '').slice(0, 5) })} keyboardType="numbers-and-punctuation" />
+            </Row>
+            <Txt v="small">Breakfast 07:00 to 11:30, dinner 18:00 to 02:00. Outside these hours the dish is hidden at the counter and on the table QR menu.</Txt>
             <Field label="Extras to choose (one per line, name: price)" value={form?.mods ?? ''} onChangeText={(v) => set({ mods: v })} multiline placeholder={'Extra cheese: 50\nLess spicy'} />
           </>
         )}

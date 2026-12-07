@@ -10,7 +10,9 @@ import type { Paper } from '@/lib/pdf';
 import { kotHtml } from '@/lib/restaurant-docs';
 import { kotEscPos } from '@/lib/escpos';
 import { getPrinters, sendBytes } from '@/lib/printer';
-import { ORDER_KIND_LABELS, qtyToString, type Kot, type OrderLine, type Service, type TableOrder } from '@/lib/shared';
+import { ApiError } from '@/lib/api';
+import { todayStr } from '@/components/ui';
+import { ORDER_KIND_LABELS, hhmm, onMenuNow, qtyToString, soldOut, type Kot, type OrderLine, type RestaurantSettings, type Service, type TableOrder } from '@/lib/shared';
 
 /** One order: add dishes with extras, send new items to the kitchen, then bill it at the counter. */
 export default function OrderScreen() {
@@ -27,13 +29,18 @@ export default function OrderScreen() {
   const [pick, setPick] = useState<{ s: Service; mods: string[]; note: string } | null>(null);
   const [kots, setKots] = useState<Kot[] | null>(null);
   const [busy, setBusy] = useState('');
+  const settings = useApi<RestaurantSettings>('/restaurant/settings');
+  // taking a dish off: what the kitchen has needs a reason (and a manager's PIN for staff)
+  const [voiding, setVoiding] = useState<{ index: number; reason: string; pin: string; needPin: boolean } | null>(null);
   const o = data;
 
   useEffect(() => {
     if (data && !dirty) setLines(data.lines);
   }, [data, dirty]);
 
-  const menu = (items.data ?? []).filter((s) => s.status === 'active' && s.defaultPrice > 0);
+  const day = todayStr();
+  const at = hhmm();
+  const menu = (items.data ?? []).filter((s) => s.status === 'active' && s.defaultPrice > 0 && !s.parentId && onMenuNow(s, at));
   const cats = [...new Set(menu.map((s) => s.category).filter(Boolean))];
   const needle = q.trim().toLowerCase();
   const shown = menu.filter((s) => (!cat || s.category === cat) && (!needle || s.name.toLowerCase().includes(needle)));
@@ -93,6 +100,33 @@ export default function OrderScreen() {
     await api(`/orders/${id}/cancel`, { body: { reason: 'Cancelled at the counter' } }).catch((e) => toast(e.message, 'error'));
     router.back();
   }
+  async function askBill(on: boolean) {
+    if (!(await save())) return;
+    const r = await api<TableOrder>(`/orders/${id}`, { method: 'PUT', body: { bill: on } }).catch((e) => toast(e.message, 'error'));
+    if (r) setData(r);
+  }
+  async function voidNow() {
+    if (!voiding) return;
+    if (voiding.reason.trim().length < 2) return toast('Give a reason', 'error');
+    setBusy('void');
+    try {
+      if (!(await save())) return;
+      const r = await api<{ order: TableOrder; kot: Kot | null }>(`/orders/${id}/void`, { body: { index: voiding.index, qty: 1000, reason: voiding.reason.trim(), ...(voiding.pin ? { approvalPin: voiding.pin } : {}) } });
+      setVoiding(null);
+      setData(r.order);
+      setLines(r.order.lines);
+      if (r.kot) {
+        toast('Cancel ticket sent to the kitchen');
+        const pr = (await getPrinters()).kitchen;
+        if (pr?.autoPrint) await sendBytes(pr.address, kotEscPos([r.kot], pr.widthMm)).catch(() => undefined);
+      }
+    } catch (e: any) {
+      if (e instanceof ApiError && e.needsApproval) setVoiding((v) => v && { ...v, needPin: true });
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  }
   async function delivery(status: 'preparing' | 'on_the_way' | 'delivered', rider?: string) {
     const r = await api<TableOrder>(`/orders/${id}`, { method: 'PUT', body: { deliveryStatus: status, ...(rider !== undefined ? { rider } : {}) } }).catch((e) => toast(e.message, 'error'));
     if (r) setData(r);
@@ -115,16 +149,23 @@ export default function OrderScreen() {
             <Card style={{ gap: 2 }}>
               <Row style={{ justifyContent: 'space-between' }}>
                 <Txt style={{ fontWeight: '700' }}>
+                  {o.token ? `Token ${o.token} · ` : ''}
                   {o.number} · {ORDER_KIND_LABELS[o.kind]}
                   {o.guests ? ` · ${o.guests} guests` : ''}
                 </Txt>
                 <Txt style={{ fontWeight: '800' }}>{fm(total)}</Txt>
               </Row>
+              {o.kind === 'dine_in' && o.status === 'open' && (
+                <Btn small kind={o.billAt ? 'secondary' : 'ghost'} icon="receipt-outline" title={o.billAt ? 'Bill asked · undo' : 'Guests asked for the bill'} onPress={() => askBill(!o.billAt)} />
+              )}
               {!!(o.customer || o.phone) && <Txt v="small">{[o.customer, o.phone, o.address].filter(Boolean).join(' · ')}</Txt>}
               {o.status !== 'open' && <Txt color={th.danger}>This order is {o.status}.</Txt>}
             </Card>
             {o.kind === 'delivery' && o.status === 'open' && (
               <Card style={{ gap: 8 }}>
+                {!!settings.data?.riders.length && (
+                  <Chips value={o.rider} onChange={(v) => (setData({ ...o, rider: v }), delivery((o.deliveryStatus || 'preparing') as any, v))} options={settings.data.riders.map((r) => ({ value: r.name, label: r.name }))} />
+                )}
                 <Field label="Rider" value={o.rider} onChangeText={(v) => setData({ ...o, rider: v })} onEndEditing={() => delivery((o.deliveryStatus || 'preparing') as any, o.rider)} />
                 <Chips value={o.deliveryStatus || 'preparing'} onChange={(v) => delivery(v as any)} options={[{ value: 'preparing', label: 'Preparing' }, { value: 'on_the_way', label: 'On the way' }, { value: 'delivered', label: 'Delivered' }]} />
                 <Txt v="small">Collect the cash on delivery, then bill the order at the counter.</Txt>
@@ -142,7 +183,7 @@ export default function OrderScreen() {
                       {l.sent >= l.qty ? ' · in kitchen' : l.sent ? ` · ${qtyToString(l.qty - l.sent)} not sent` : l.section ? ' · not sent' : ''}
                     </Txt>
                   </View>
-                  {o.status === 'open' && <IconBtn icon="remove" label={`Less ${l.name}`} onPress={() => (l.qty - 1000 < l.sent && !can('pos.manage') ? toast('Already in the kitchen: a manager must remove it', 'error') : change(l.qty <= 1000 ? lines.filter((_, k) => k !== i) : lines.map((x, k) => (k === i ? { ...x, qty: x.qty - 1000 } : x))))} />}
+                  {o.status === 'open' && <IconBtn icon="remove" label={`Less ${l.name}`} onPress={() => (l.qty - 1000 < l.sent ? setVoiding({ index: i, reason: '', pin: '', needPin: false }) : change(l.qty <= 1000 ? lines.filter((_, k) => k !== i) : lines.map((x, k) => (k === i ? { ...x, qty: x.qty - 1000 } : x))))} />}
                   <Txt style={{ minWidth: 26, textAlign: 'center', fontWeight: '800' }}>{qtyToString(l.qty)}</Txt>
                   {o.status === 'open' && <IconBtn icon="add" label={`More ${l.name}`} onPress={() => change(lines.map((x, k) => (k === i ? { ...x, qty: x.qty + 1000 } : x)))} />}
                 </Row>
@@ -154,23 +195,27 @@ export default function OrderScreen() {
                 <SearchBar value={q} onChange={setQ} placeholder="Search the menu" />
                 {cats.length > 1 && <Chips value={cat} onChange={setCat} options={[{ value: '', label: 'All' }, ...cats.map((c) => ({ value: c, label: c }))]} />}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {shown.map((s) => (
-                    <Pressable
-                      key={s.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Add ${s.name}`}
-                      onPress={() => (s.modifiers.length ? setPick({ s, mods: [], note: '' }) : add(s))}
-                      onLongPress={() => setPick({ s, mods: [], note: '' })}
-                      style={{ width: '47%', flexGrow: 1, backgroundColor: th.card, borderRadius: 16, padding: 12, gap: 4, boxShadow: '0 4px 14px rgba(41,52,110,0.06)' } as any}>
-                      <Txt numberOfLines={2} style={{ fontWeight: '700' }}>
-                        {s.name}
-                      </Txt>
-                      <Row style={{ justifyContent: 'space-between' }}>
-                        <Txt style={{ color: th.primary, fontWeight: '800' }}>{fm(s.defaultPrice)}</Txt>
-                        {s.modifiers.length > 0 && <Ionicons name="options-outline" size={16} color={th.sub} />}
-                      </Row>
-                    </Pressable>
-                  ))}
+                  {shown.map((s) => {
+                    const gone = soldOut(s, day);
+                    return (
+                      <Pressable
+                        key={s.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={gone ? `${s.name}, sold out` : `Add ${s.name}`}
+                        disabled={gone}
+                        onPress={() => (s.modifiers.length ? setPick({ s, mods: [], note: '' }) : add(s))}
+                        onLongPress={() => setPick({ s, mods: [], note: '' })}
+                        style={{ width: '47%', flexGrow: 1, backgroundColor: th.card, borderRadius: 16, padding: 12, gap: 4, opacity: gone ? 0.45 : 1, boxShadow: '0 4px 14px rgba(41,52,110,0.06)' } as any}>
+                        <Txt numberOfLines={2} style={{ fontWeight: '700' }}>
+                          {s.name}
+                        </Txt>
+                        <Row style={{ justifyContent: 'space-between' }}>
+                          <Txt style={{ color: gone ? th.danger : th.primary, fontWeight: '800' }}>{gone ? 'Sold out' : fm(s.defaultPrice)}</Txt>
+                          {s.modifiers.length > 0 && <Ionicons name="options-outline" size={16} color={th.sub} />}
+                        </Row>
+                      </Pressable>
+                    );
+                  })}
                 </View>
                 <Txt v="small">Long-press a dish to add a note (less spicy, no onion).</Txt>
               </Section>
@@ -202,6 +247,19 @@ export default function OrderScreen() {
             setPick(null);
           }}
         />
+      </Sheet>
+      <Sheet visible={!!voiding} title={voiding ? `Take off ${lines[voiding.index]?.name ?? ''}` : ''} onClose={() => setVoiding(null)}>
+        {voiding && (
+          <>
+            <Txt v="sub">The kitchen already has this. A cancel ticket goes to them so they stop.</Txt>
+            <Chips value={voiding.reason} onChange={(v) => setVoiding({ ...voiding, reason: v })} options={['Guest changed mind', 'Ordered by mistake', 'Took too long', 'Wrong dish'].map((r) => ({ value: r, label: r }))} />
+            <Field label="Reason" value={voiding.reason} onChangeText={(v) => setVoiding({ ...voiding, reason: v })} />
+            {(voiding.needPin || !can('pos.manage')) && (
+              <Field label="Manager PIN" value={voiding.pin} onChangeText={(v) => setVoiding({ ...voiding, pin: v.replace(/[^0-9]/g, '').slice(0, 8) })} keyboardType="number-pad" secureTextEntry hint="A manager enters their approval PIN" />
+            )}
+            <Btn kind="danger" icon="close-circle-outline" title="Take off and tell the kitchen" onPress={voidNow} loading={busy === 'void'} />
+          </>
+        )}
       </Sheet>
       {kots && <DocumentViewer visible={!!kots} onClose={() => setKots(null)} title={`Kitchen tickets (${kots.length})`} fileName="kot" build={build} defaultPaper="thermal" papers={[{ value: 'thermal', label: 'Thermal 80mm' }, { value: 'thermal58', label: 'Thermal 58mm' }]} note="Sent to the kitchen screen. Print for a kitchen printer." />}
     </Screen>

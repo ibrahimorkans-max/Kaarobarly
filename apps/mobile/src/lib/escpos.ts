@@ -133,8 +133,10 @@ export function receiptEscPos(d: { invoice: Invoice; payments: Payment[]; busine
 export function kotEscPos(kots: Kot[], widthMm: 58 | 80): Uint8Array {
   const p = new EscPos(colsFor(widthMm));
   for (const k of kots) {
-    p.align('center').bold(true).size(2).line(`${k.section.toUpperCase()} - KOT ${k.number}`).size(1);
-    p.line(`${k.kind === 'dine_in' ? `TABLE ${k.table}` : k.kind.replace('_', ' ').toUpperCase()}  ${k.orderNumber}  ${new Date(k.createdAt).toTimeString().slice(0, 5)}`).bold(false);
+    p.align('center').bold(true).size(2);
+    if (k.cancel) p.line('*** CANCEL ***');
+    p.line(`${k.section.toUpperCase()} - KOT ${k.number}`).size(1);
+    p.line(`${k.kind === 'dine_in' ? `TABLE ${k.table}${k.guests ? ` ${k.guests} PAX` : ''}` : `${k.kind.replace('_', ' ').toUpperCase()} TOKEN ${k.token}`}  ${k.orderNumber}  ${new Date(k.createdAt).toTimeString().slice(0, 5)}`).bold(false);
     p.align('left').rule('=');
     for (const i of k.items) {
       p.size(2).wrap(`${qtyToString(i.qty)} x ${i.name}`).size(1);

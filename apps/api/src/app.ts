@@ -23,6 +23,7 @@ import * as acc from './accounts';
 import { deleteAccount, exportAllData } from './account';
 import { reportFileName, reportWorkbook } from './excel';
 import { shopOrder, shopOrderSchema, shopPage } from './growth';
+import { tableMenuPage, tableOrder, tableOrderSchema } from './restaurant';
 import * as saas2 from './saas2';
 import * as push from './push';
 import * as site from './website';
@@ -71,6 +72,19 @@ export function createApp(db: Db) {
   app.post('/s/:token/order', (req, res, next) => {
     try {
       res.status(201).json(shopOrder(db, String(req.params.token), shopOrderSchema.parse(req.body)));
+    } catch (e) {
+      next(e);
+    }
+  });
+  // Table QR ordering: the guest's menu for one table
+  app.get('/s/:token/t/:table', (req, res) => {
+    const html = tableMenuPage(db, String(req.params.token), String(req.params.table));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">Ordering from the table is off. Please ask a waiter.</p>');
+  });
+  app.post('/s/:token/t/:table/order', (req, res, next) => {
+    try {
+      res.status(201).json(tableOrder(db, String(req.params.token), String(req.params.table), tableOrderSchema.parse(req.body)));
     } catch (e) {
       next(e);
     }

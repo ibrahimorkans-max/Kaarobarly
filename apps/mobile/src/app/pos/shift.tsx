@@ -167,7 +167,7 @@ export default function ShiftScreen() {
                   placeholder="0"
                   value={notes[d] ?? ''}
                   onChangeText={(v) => {
-                    const next = { ...notes, [d]: v.replace(/D/g, '') };
+                    const next = { ...notes, [d]: v.replace(/\D/g, '') };
                     setNotes(next);
                     const t = PKR_DENOMINATIONS.reduce((s, x) => s + x * (parseInt(next[x] || '0', 10) || 0), 0) * 10 ** p;
                     setCounted(t ? moneyToInput(t, p) : '');

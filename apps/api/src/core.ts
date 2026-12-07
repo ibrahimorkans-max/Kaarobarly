@@ -617,6 +617,14 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['service', 'track_serial', 'integer not null default 0'],
   ['service', 'upsell', "text not null default '[]'"],
   ['app_user', 'custom_role_id', 'text'],
+  ['table_order', 'token', 'integer not null default 0'],
+  ['table_order', 'bill_at', "text not null default ''"],
+  ['table_order', 'merged_into', "text not null default ''"],
+  ['kot', 'cancel', 'integer not null default 0'],
+  ['kot', 'ready_at', "text not null default ''"],
+  ['service', 'avail_from', "text not null default ''"],
+  ['service', 'avail_to', "text not null default ''"],
+  ['service', 'sold_out_on', "text not null default ''"],
 ];
 
 export abstract class BaseDb {

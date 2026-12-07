@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DEFAULT_LOYALTY,
+  DEFAULT_RESTAURANT,
   applyPromotions,
   formatMoney,
   tierFor,
@@ -12,6 +13,7 @@ import {
   type OrderLine,
   type Promotion,
   type PromoResult,
+  type RestaurantSettings,
   type ShopSettings,
   type TableOrder,
 } from '../../../packages/shared/src/index';
@@ -252,8 +254,14 @@ function mapOrder(r: Row): TableOrder {
     createdAt: r.created_at,
     rider: r.rider ?? '',
     deliveryStatus: r.delivery_status ?? '',
+    token: r.token ?? 0,
+    billAt: r.bill_at ?? '',
+    mergedInto: r.merged_into ?? '',
   };
 }
+export const getRestaurant = (db: Db, tenantId: string): RestaurantSettings => ({ ...DEFAULT_RESTAURANT, ...getSetting<Partial<RestaurantSettings>>(db, tenantId, 'restaurant', {}) });
+/** The day's next token number (the day turns at midnight UTC, early morning in Pakistan). */
+export const nextToken = (db: Db, tenantId: string): number => (db.get('select coalesce(max(token), 0) as n from table_order where tenant_id = ? and created_at >= ?', tenantId, `${today()}T00:00:00`)?.n ?? 0) + 1;
 
 export function getOrder(db: Db, tenantId: string, id: string): TableOrder {
   const r = db.get('select * from table_order where id = ? and tenant_id = ?', id, tenantId);
@@ -280,9 +288,14 @@ export function openOrder(db: Db, auth: AuthContext, body: z.infer<typeof orderS
   if (body.kind === 'dine_in' && db.get("select 1 from table_order where tenant_id = ? and status = 'open' and kind = 'dine_in' and table_name = ?", auth.tenantId, body.table)) throw new HttpError(409, `Table ${body.table} already has an open order.`);
   const id = uid();
   const n = db.nextCounter(auth.tenantId, 'table_order');
+  const lines = [...body.lines];
+  // the counter's delivery charge (online orders add the shop's own)
+  const fee = getRestaurant(db, auth.tenantId).deliveryFee;
+  if (source === 'pos' && body.kind === 'delivery' && fee > 0 && !lines.some((l) => l.name === 'Delivery charge'))
+    lines.push({ serviceId: null, name: 'Delivery charge', qty: 1000, unit: '', unitPrice: fee, modifiers: [], note: '', section: '', sent: 0, taxRateBp: 0 });
   db.run(
-    "insert into table_order (id, tenant_id, number, kind, table_name, guests, customer, phone, address, waiter, lines, status, source, rider, delivery_status, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,'open',?,'',?,?,?)",
-    id, auth.tenantId, `ORD-${String(n).padStart(4, '0')}`, body.kind, body.table, body.guests, body.customer, body.phone, body.address, auth.name, JSON.stringify(body.lines), source, body.kind === 'delivery' ? 'preparing' : '', now(), now(),
+    "insert into table_order (id, tenant_id, number, kind, table_name, guests, customer, phone, address, waiter, lines, status, source, rider, delivery_status, token, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,'open',?,'',?,?,?,?)",
+    id, auth.tenantId, `ORD-${String(n).padStart(4, '0')}`, body.kind, body.table, body.guests, body.customer, body.phone, body.address, auth.name, JSON.stringify(lines), source, body.kind === 'delivery' ? 'preparing' : '', nextToken(db, auth.tenantId), now(), now(),
   );
   return getOrder(db, auth.tenantId, id);
 }
@@ -293,6 +306,8 @@ export const orderUpdateSchema = z.object({
   guests: z.number().int().min(0).max(200).optional(),
   rider: z.string().trim().max(60).optional(),
   deliveryStatus: z.enum(['', 'preparing', 'on_the_way', 'delivered']).optional(),
+  /** the guests asked for the bill (or not any more) */
+  bill: z.boolean().optional(),
 });
 
 export function updateOrder(db: Db, auth: AuthContext, id: string, body: z.infer<typeof orderUpdateSchema>): TableOrder {
@@ -309,6 +324,7 @@ export function updateOrder(db: Db, auth: AuthContext, id: string, body: z.infer
   if (body.guests !== undefined) db.run('update table_order set guests = ? where id = ?', body.guests, id);
   if (body.rider !== undefined) db.run('update table_order set rider = ? where id = ?', body.rider, id);
   if (body.deliveryStatus !== undefined) db.run('update table_order set delivery_status = ? where id = ?', body.deliveryStatus, id);
+  if (body.bill !== undefined) db.run('update table_order set bill_at = ? where id = ?', body.bill ? now() : '', id);
   return getOrder(db, auth.tenantId, id);
 }
 
@@ -341,8 +357,8 @@ export function sendToKitchen(db: Db, auth: AuthContext, id: string): Kot[] {
   });
 }
 
-const KOT_SELECT = 'select k.*, o.number as order_number, o.table_name, o.kind from kot k join table_order o on o.id = k.order_id';
-const mapKot = (r: Row): Kot => ({ id: r.id, number: r.number, orderId: r.order_id, orderNumber: r.order_number, table: r.table_name, kind: r.kind, section: r.section, items: json(r.items, []), status: r.status, createdAt: r.created_at });
+const KOT_SELECT = 'select k.*, o.number as order_number, o.table_name, o.kind, o.token, o.guests from kot k join table_order o on o.id = k.order_id';
+const mapKot = (r: Row): Kot => ({ id: r.id, number: r.number, orderId: r.order_id, orderNumber: r.order_number, table: r.table_name, kind: r.kind, section: r.section, items: json(r.items, []), status: r.status, createdAt: r.created_at, cancel: !!r.cancel, readyAt: r.ready_at ?? '', token: r.token ?? 0, guests: r.guests ?? 0 });
 export function getKot(db: Db, tenantId: string, id: string): Kot {
   const r = db.get(`${KOT_SELECT} where k.id = ? and k.tenant_id = ?`, id, tenantId);
   if (!r) throw new HttpError(404, 'Ticket not found.');
@@ -354,7 +370,7 @@ export function listKots(db: Db, tenantId: string, section = ''): Kot[] {
 }
 export function setKotStatus(db: Db, auth: AuthContext, id: string, status: 'new' | 'ready' | 'served'): Kot {
   getKot(db, auth.tenantId, id);
-  db.run('update kot set status = ? where id = ?', status, id);
+  db.run('update kot set status = ?, ready_at = ? where id = ?', status, status === 'new' ? '' : now(), id);
   return getKot(db, auth.tenantId, id);
 }
 

@@ -10,7 +10,7 @@ import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { newKey } from '@/lib/invoice-draft';
 import { posReceiptHtml, printDoc, type Paper } from '@/lib/pdf';
 import { local } from '@/lib/storage';
-import { DISCOUNT_REASONS, PRICE_LIST_LABELS, packUnitPrice, unitPriceFor, type PackUnit, type PosLimits, POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
+import { DISCOUNT_REASONS, PRICE_LIST_LABELS, hhmm, onMenuNow, soldOut, packUnitPrice, unitPriceFor, type PackUnit, type PosLimits, POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
 import { drawerEscPos, receiptEscPos } from '@/lib/escpos';
 import { getPrinters, sendBytes, type PrinterSettings } from '@/lib/printer';
@@ -166,7 +166,9 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const business = businesses.data?.find((b) => b.id === shift?.businessId) ?? businesses.data?.[0];
   const precision = business?.currencyPrecision ?? 2;
   const m = (v: number) => fm(v, business);
-  const all = (items.data ?? []).filter((s) => s.status === 'active');
+  // sold-out dishes and dishes outside their menu hours are not offered
+  const nowAt = hhmm();
+  const all = (items.data ?? []).filter((s) => s.status === 'active' && !soldOut(s, todayStr()) && onMenuNow(s, nowAt));
   // variants sit under their product on the grid; a barcode still finds the exact variant
   const active = all.filter((s) => !s.parentId);
   const variantsOf = (id: string) => all.filter((s) => s.parentId === id);

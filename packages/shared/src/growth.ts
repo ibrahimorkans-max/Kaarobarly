@@ -236,9 +236,15 @@ export interface TableOrder {
   address: string;
   waiter: string;
   lines: OrderLine[];
-  status: 'open' | 'closed' | 'cancelled';
+  status: 'open' | 'closed' | 'cancelled' | 'merged';
   total: number;
   createdAt: string;
+  /** the day's token number, called out at the counter (restarts every day) */
+  token: number;
+  /** when the guests asked for the bill ('' = not yet) */
+  billAt: string;
+  /** the order this one was merged into */
+  mergedInto: string;
   /** a rider for delivery orders */
   rider: string;
   deliveryStatus: '' | 'preparing' | 'on_the_way' | 'delivered';
@@ -255,7 +261,52 @@ export interface Kot {
   items: { name: string; qty: number; modifiers: string[]; note: string }[];
   status: 'new' | 'ready' | 'served';
   createdAt: string;
+  /** a cancel ticket: the kitchen stops making these */
+  cancel: boolean;
+  readyAt: string;
+  token: number;
+  guests: number;
 }
+
+export interface Rider {
+  name: string;
+  phone: string;
+}
+export interface RestaurantSettings {
+  riders: Rider[];
+  /** added to every delivery order taken at the counter, minor units */
+  deliveryFee: number;
+  /** guests order from a QR code on their table */
+  qrOrdering: boolean;
+  /** shop link token used by the table QR pages */
+  token: string;
+}
+export const DEFAULT_RESTAURANT: RestaurantSettings = { riders: [], deliveryFee: 0, qrOrdering: false, token: '' };
+
+/** Colour state of a table on the floor plan. */
+export type TableState = 'free' | 'seated' | 'ordered' | 'ready' | 'bill';
+export const TABLE_STATE_LABELS: Record<TableState, string> = { free: 'Free', seated: 'Seated', ordered: 'In the kitchen', ready: 'Food ready', bill: 'Bill asked' };
+export function tableState(o: Pick<TableOrder, 'lines' | 'billAt'> | undefined, kots: Pick<Kot, 'status' | 'cancel'>[] = []): TableState {
+  if (!o) return 'free';
+  if (o.billAt) return 'bill';
+  if (kots.some((k) => !k.cancel && k.status === 'ready')) return 'ready';
+  if (o.lines.some((l) => l.sent > 0)) return 'ordered';
+  return 'seated';
+}
+
+/** "HH:MM" now, local time. */
+export const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+/** Is an item on the menu at this time? An empty window means all day; a window may pass midnight (18:00–02:00). */
+export function onMenuNow(s: { availFrom?: string; availTo?: string }, at: string): boolean {
+  const from = s.availFrom || '';
+  const to = s.availTo || '';
+  if (!from && !to) return true;
+  const f = from || '00:00';
+  const t = to || '23:59';
+  return f <= t ? at >= f && at <= t : at >= f || at <= t;
+}
+/** Marked sold out ("86") for this date; it comes back by itself the next day. */
+export const soldOut = (s: { soldOutOn?: string }, date: string) => !!s.soldOutOn && s.soldOutOn === date;
 
 export interface RecipeLine {
   itemId: string;
