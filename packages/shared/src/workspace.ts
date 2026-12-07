@@ -298,6 +298,38 @@ export interface Workspace {
   terms: Terms;
   customFields: CustomField[];
   itemTypes: string[];
+  /** business types this account may use: the one chosen at setup plus any the SaaS owner added */
+  types: BusinessType[];
+  /** saved settings of the types not in use right now, restored when the owner switches back */
+  editions: Partial<Record<BusinessType, EditionSettings>>;
+}
+
+/** The part of the setup kept separately for each business type. */
+export type EditionSettings = Pick<Workspace, 'modules' | 'terms' | 'customFields' | 'itemTypes'>;
+export const editionOf = (w: Workspace): EditionSettings => ({ modules: w.modules, terms: w.terms, customFields: w.customFields, itemTypes: w.itemTypes });
+
+/** A type is locked once chosen; "other" (setup skipped) can still be chosen once. */
+export const typeLocked = (w: Workspace) => w.configured && w.businessType !== 'other';
+
+/** Requests to change the business type or add another, decided by the SaaS owner. */
+export const TYPE_REQUEST_KINDS = ['change', 'add'] as const;
+export type TypeRequestKind = (typeof TYPE_REQUEST_KINDS)[number];
+export interface TypeRequest {
+  id: string;
+  tenantId: string;
+  tenantName?: string;
+  kind: TypeRequestKind;
+  businessType: BusinessType;
+  fromType: BusinessType;
+  note: string;
+  phone: string;
+  byName: string;
+  status: 'open' | 'approved' | 'rejected';
+  /** monthly add-on price (whole rupees) agreed when approved */
+  price: number;
+  reply: string;
+  createdAt: string;
+  decidedAt: string | null;
 }
 
 export function defaultWorkspace(): Workspace {
@@ -308,6 +340,8 @@ export function defaultWorkspace(): Workspace {
     terms: { ...DEFAULT_TERMS },
     customFields: [],
     itemTypes: ['Service', 'Product'],
+    types: [],
+    editions: {},
   };
 }
 
@@ -323,6 +357,8 @@ export function workspaceFromPreset(type: BusinessType): Workspace {
     terms: { ...DEFAULT_TERMS, ...p.terms },
     customFields: fields,
     itemTypes: [...p.itemTypes],
+    types: [type],
+    editions: {},
   };
 }
 
@@ -339,5 +375,11 @@ export function resolveWorkspace(raw: unknown): Workspace {
     terms: { ...base.terms, ...Object.fromEntries(Object.entries(r.terms ?? {}).filter(([, v]) => typeof v === 'string' && v.trim())) },
     customFields: Array.isArray(r.customFields) ? r.customFields : [],
     itemTypes: Array.isArray(r.itemTypes) && r.itemTypes.length ? r.itemTypes : base.itemTypes,
+    types: (() => {
+      const type = BUSINESS_TYPES.includes(r.businessType as BusinessType) ? (r.businessType as BusinessType) : base.businessType;
+      const list = Array.isArray(r.types) ? r.types.filter((x): x is BusinessType => BUSINESS_TYPES.includes(x as BusinessType)) : [];
+      return r.configured ? [...new Set([type, ...list])] : list;
+    })(),
+    editions: r.editions && typeof r.editions === 'object' ? (r.editions as Workspace['editions']) : {},
   };
 }

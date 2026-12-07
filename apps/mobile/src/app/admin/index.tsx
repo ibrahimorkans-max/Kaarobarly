@@ -79,6 +79,7 @@ export default function AdminHome() {
         <MenuRow icon="mail-unread-outline" title="Website leads" sub="People who asked to be contacted" onPress={() => router.push('/admin/leads')} />
         <MenuRow icon="git-network-outline" title="Integrations" sub="Email, WhatsApp and Firebase" onPress={() => router.push('/admin/integrations')} />
         <MenuRow icon="notifications-outline" title="Push notifications" sub="Firebase key for sending notifications" onPress={() => router.push('/admin/push')} />
+        <MenuRow icon="layers-outline" title="Business types" sub="Prices per type; approve requests to change or add a type" onPress={() => router.push('/admin/editions')} />
         <MenuRow icon="people-outline" title="Partners" sub="Resellers and the sign-ups they bring" onPress={() => router.push('/admin/partners')} />
         <MenuRow icon="sparkles-outline" title="AI service" sub={o ? (o.ai.ready ? `Ready · ${o.ai.model}` : 'Not set up: customers have no AI') : 'Provider and key for every account'} onPress={() => router.push('/admin/ai')} />
       </Section>

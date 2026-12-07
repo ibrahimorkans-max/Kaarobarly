@@ -31,6 +31,7 @@ import { MiniApp } from './mini';
 import { portalInvoice, portalPage } from './portal';
 import * as ai from './ai';
 import * as saas from './saas';
+import * as ed from './editions';
 import { errorResponse } from './perm';
 import { type ReportFilter } from './reports';
 import { registerRoutes, upsert } from './routes';
@@ -382,6 +383,13 @@ export function createApp(db: Db) {
 
   app.get('/plan', (req, res) => res.json({ ...saas.planState(db, T(req)), request: saas.openRequest(db, T(req)), sales: process.env.SALES_CONTACT ?? '' }));
   app.post('/plan/request', need('businesses.manage'), (req, res) => res.status(201).json(saas.requestUpgrade(db, req.auth, saas.requestSchema.parse(req.body))));
+  // business editions: the account asks; the SaaS owner approves and prices each extra type
+  app.get('/editions', (req, res) => res.json(ed.myEditions(db, req.auth.tenantId)));
+  app.post('/editions/requests', need('businesses.manage'), (req, res) => res.status(201).json(ed.requestType(db, req.auth, ed.requestSchema.parse(req.body))));
+  app.delete('/editions/requests/:id', need('businesses.manage'), (req, res) => {
+    ed.cancelRequest(db, req.auth, String(req.params.id));
+    res.status(204).end();
+  });
   const platformOnly = (req: Request) => {
     const u = db.get('select email from app_user where id = ?', req.auth.userId);
     if (!u || !saas.isPlatformAdmin(u.email)) throw new HttpError(403, 'Only Tijar administrators can do this.');
@@ -399,6 +407,18 @@ export function createApp(db: Db) {
   app.put('/platform/trial', (req, res) => {
     platformOnly(req);
     res.json(saas.saveTrialSettings(db, saas.trialSchema.parse(req.body)));
+  });
+  app.get('/platform/editions', (req, res) => {
+    platformOnly(req);
+    res.json({ prices: ed.editionPrices(db), requests: ed.allRequests(db) });
+  });
+  app.put('/platform/editions/prices', (req, res) => {
+    platformOnly(req);
+    res.json(ed.saveEditionPrices(db, ed.pricesSchema.parse(req.body)));
+  });
+  app.post('/platform/editions/requests/:id/decide', (req, res) => {
+    platformOnly(req);
+    res.json(ed.decideRequest(db, String(req.params.id), ed.decideSchema.parse(req.body)));
   });
   app.get('/platform/overview', (req, res) => {
     platformOnly(req);

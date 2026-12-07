@@ -304,6 +304,11 @@ create table if not exists plan_request (
   id text primary key, tenant_id text not null references tenant, plan text not null, note text not null default '', phone text not null default '',
   by_name text not null, status text not null default 'open', created_at text not null
 );
+create table if not exists type_request (
+  id text primary key, tenant_id text not null references tenant, kind text not null check (kind in ('change','add')), business_type text not null, from_type text not null,
+  note text not null default '', phone text not null default '', by_name text not null, status text not null default 'open' check (status in ('open','approved','rejected')),
+  price integer not null default 0, reply text not null default '', decided_at text, created_at text not null
+);
 create table if not exists platform_setting (
   key text primary key, value text not null, updated_at text not null
 );

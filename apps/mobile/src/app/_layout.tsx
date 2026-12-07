@@ -61,6 +61,7 @@ function Navigation() {
           <Stack.Screen name="clients" options={{ title: 'Clients' }} />
           <Stack.Screen name="quotations" options={{ title: 'Quotations' }} />
           <Stack.Screen name="proposals" options={{ title: 'Project proposals' }} />
+          <Stack.Screen name="editions" options={{ title: 'Business types' }} />
           <Stack.Screen name="proposal/[id]" options={{ title: 'Proposal' }} />
           <Stack.Screen name="quotation/new" options={{ title: 'New Quotation' }} />
           <Stack.Screen name="quotation/[id]" options={{ title: 'Quotation' }} />
@@ -91,6 +92,7 @@ function Navigation() {
           <Stack.Screen name="admin/push" options={{ title: 'Push notifications' }} />
           <Stack.Screen name="developer" options={{ title: 'Developers' }} />
           <Stack.Screen name="admin/partners" options={{ title: 'Partners' }} />
+          <Stack.Screen name="admin/editions" options={{ title: 'Business types' }} />
           <Stack.Screen name="insights" options={{ title: 'Insights' }} />
           <Stack.Screen name="attendance" options={{ title: 'Attendance' }} />
           <Stack.Screen name="leaderboard" options={{ title: 'Targets & commission' }} />

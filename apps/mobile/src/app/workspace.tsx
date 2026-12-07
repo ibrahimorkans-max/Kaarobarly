@@ -7,7 +7,7 @@ import { Btn, Card, Field, IconBtn, Row, Screen, Section, Txt, type IconName } f
 import { api } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { setWorkspace, useWorkspace } from '@/lib/workspace';
-import { DEFAULT_TERMS, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, type Workspace } from '@/lib/shared';
+import { DEFAULT_TERMS, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, typeLocked, type Workspace } from '@/lib/shared';
 
 /** Business setup: modules, wording and item types. */
 export default function WorkspaceScreen() {
@@ -46,14 +46,14 @@ export default function WorkspaceScreen() {
 
   return (
     <Screen>
-      <Card onPress={canEdit ? () => router.push('/setup') : undefined} label="Change business type">
+      <Card onPress={canEdit ? () => router.push(typeLocked(ws) ? '/editions' : '/setup') : undefined} label={typeLocked(ws) ? 'Business types' : 'Choose business type'}>
         <Row>
           <Ionicons name={PRESETS[ws.businessType].icon as IconName} size={28} color={t.primary} />
           <View style={{ flex: 1 }}>
-            <Txt v="small">Business type</Txt>
+            <Txt v="small">{typeLocked(ws) ? `Business type · ${ws.types.length > 1 ? `${ws.types.length} on your account` : 'fixed'}` : 'Business type'}</Txt>
             <Txt style={{ fontWeight: '700', fontSize: 17 }}>{loaded && ws.configured ? PRESETS[ws.businessType].name : 'Not chosen yet'}</Txt>
           </View>
-          {canEdit && <Txt color={t.primary}>Change</Txt>}
+          {canEdit && <Txt color={t.primary}>{typeLocked(ws) ? 'Change or add' : 'Choose'}</Txt>}
         </Row>
       </Card>
 

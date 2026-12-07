@@ -8,6 +8,7 @@ import { useAuth, useTheme } from '@/lib/app-context';
 import type { ModuleKey, TermKey } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
 import { AnimatedMark } from './animated-mark';
+import { TypeSwitcher } from './type-switcher';
 import { WIDE_CONTENT, useWide } from './responsive';
 import { SyncBanner } from './sync-ui';
 import { MAX_WIDTH, Sheet, Txt, type IconName } from './ui';
@@ -173,6 +174,7 @@ export function NavBar({ title }: { title?: string }) {
           <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: t.text, fontSize: 17, fontWeight: '800', marginLeft: 2 }}>
             {title ? tr(title) : 'Tijar'}
           </Text>
+          {!wide && !!user && <TypeSwitcher compact />}
           <NavBtn icon={isHome ? 'home' : 'home-outline'} label="Home" onPress={() => go('/')} disabled={isHome} />
           {!wide && <NavBtn icon="apps-outline" label="Go to page" onPress={() => setMenu(true)} />}
         </View>

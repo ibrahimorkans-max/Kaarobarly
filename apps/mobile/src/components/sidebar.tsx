@@ -8,6 +8,7 @@ import type { ModuleKey, TermKey } from '@/lib/shared';
 import { local } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import { AnimatedMark } from './animated-mark';
+import { TypeSwitcher } from './type-switcher';
 import { Wordmark } from './logo';
 import type { IconName } from './ui';
 
@@ -78,6 +79,7 @@ function groups(t: (k: TermKey) => string): Group[] {
       items: [
         { icon: 'business-outline', title: 'Businesses', href: '/businesses' },
         { icon: 'options-outline', title: 'Business setup', href: '/workspace' },
+        { icon: 'layers-outline', title: 'Business types', href: '/editions' },
         { icon: 'settings-outline', title: 'Settings', href: '/settings' },
         { icon: 'apps-outline', title: 'All tools', href: '/more' },
         { icon: 'shield-checkmark-outline', title: 'Tijar SaaS', href: '/admin', admin: true },
@@ -114,6 +116,10 @@ export function Sidebar() {
           <AnimatedMark size={32} />
           {!collapsed && <Wordmark height={18} onDark={th.dark} />}
         </Pressable>
+      </View>
+
+      <View style={{ paddingHorizontal: 14, paddingBottom: 8 }}>
+        <TypeSwitcher compact={collapsed} />
       </View>
 
       {can('invoices.create') && (

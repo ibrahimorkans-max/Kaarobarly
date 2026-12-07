@@ -6,6 +6,8 @@ import {
   MODULES,
   TERM_KEYS,
   checkCustomValues,
+  editionOf,
+  typeLocked,
   resolveWorkspace,
   workspaceFromPreset,
   type CustomValues,
@@ -53,18 +55,77 @@ export function getWorkspace(db: Db, tenantId: string): Workspace {
   return resolveWorkspace(parsed);
 }
 
+const LOCKED = 'Your business type is set. To change it or add another, send a request from Business setup.';
+
+/** May this account move to a type: the first real choice, or a type the SaaS owner unlocked. */
+function mayUse(cur: Workspace, type: Workspace['businessType']) {
+  return !typeLocked(cur) || cur.types.includes(type);
+}
+
+/** Keep the old type's settings and the unlocked list when the type in use changes. */
+function carry(cur: Workspace, next: Workspace): Workspace {
+  const types = typeLocked(cur) ? cur.types : [next.businessType];
+  const editions = { ...cur.editions };
+  if (typeLocked(cur) && cur.businessType !== next.businessType) editions[cur.businessType] = editionOf(cur);
+  delete editions[next.businessType];
+  return { ...next, types: [...new Set([next.businessType, ...types])], editions };
+}
+
+function store(db: Db, tenantId: string, ws: Workspace) {
+  db.run('update tenant set settings = ? where id = ?', JSON.stringify(ws), tenantId);
+}
+
 export function saveWorkspace(db: Db, auth: AuthContext, body: z.infer<typeof workspaceSchema>): Workspace {
-  const ws = resolveWorkspace({ ...body, configured: true });
-  db.run('update tenant set settings = ? where id = ?', JSON.stringify(ws), auth.tenantId);
+  const cur = getWorkspace(db, auth.tenantId);
+  if (cur.businessType !== body.businessType && !mayUse(cur, body.businessType)) throw new HttpError(403, LOCKED);
+  const ws = carry(cur, resolveWorkspace({ ...body, configured: true }));
+  store(db, auth.tenantId, ws);
   db.audit(auth.tenantId, auth.userId, 'workspace.update', 'tenant', auth.tenantId, { businessType: ws.businessType });
   return ws;
 }
 
 /** Set up from a business-type preset (replaces modules, wording, fields and item types). */
 export function applyPreset(db: Db, auth: AuthContext, type: Workspace['businessType']): Workspace {
-  const ws = workspaceFromPreset(type);
-  db.run('update tenant set settings = ? where id = ?', JSON.stringify(ws), auth.tenantId);
+  const cur = getWorkspace(db, auth.tenantId);
+  if (!mayUse(cur, type)) throw new HttpError(403, LOCKED);
+  const ws = carry(cur, workspaceFromPreset(type));
+  store(db, auth.tenantId, ws);
   db.audit(auth.tenantId, auth.userId, 'workspace.preset', 'tenant', auth.tenantId, { businessType: type });
+  return ws;
+}
+
+/** Switch to another unlocked type: its own modules, wording and fields come back as they were left. */
+export function switchType(db: Db, auth: AuthContext, type: Workspace['businessType']): Workspace {
+  const cur = getWorkspace(db, auth.tenantId);
+  if (!cur.types.includes(type)) throw new HttpError(403, 'This business type is not on your account yet. Send a request to add it.');
+  if (cur.businessType === type) return cur;
+  const saved = cur.editions[type];
+  const next = saved ? resolveWorkspace({ ...cur, ...saved, businessType: type }) : workspaceFromPreset(type);
+  const ws = carry(cur, { ...next, configured: true });
+  store(db, auth.tenantId, ws);
+  db.audit(auth.tenantId, auth.userId, 'workspace.switch', 'tenant', auth.tenantId, { from: cur.businessType, to: type });
+  return ws;
+}
+
+/**
+ * The SaaS owner approved a request: "add" unlocks one more type; "change" replaces the type in
+ * use (keeping custom fields and item types already in use, as the setup wizard does).
+ */
+export function grantType(db: Db, tenantId: string, kind: 'change' | 'add', type: Workspace['businessType']): Workspace {
+  const cur = getWorkspace(db, tenantId);
+  let ws: Workspace;
+  if (kind === 'add') ws = { ...cur, configured: true, types: [...new Set([...cur.types, type])] };
+  else {
+    const preset = workspaceFromPreset(type);
+    const ids = new Set(cur.customFields.map((f) => `${f.entity}:${f.label.toLowerCase()}`));
+    preset.customFields = [...cur.customFields, ...preset.customFields.filter((f) => !ids.has(`${f.entity}:${f.label.toLowerCase()}`))];
+    preset.itemTypes = [...new Set([...cur.itemTypes, ...preset.itemTypes])];
+    const editions = { ...cur.editions };
+    delete editions[cur.businessType];
+    delete editions[type];
+    ws = { ...preset, types: [...new Set([type, ...cur.types.filter((x) => x !== cur.businessType)])], editions };
+  }
+  store(db, tenantId, ws);
   return ws;
 }
 

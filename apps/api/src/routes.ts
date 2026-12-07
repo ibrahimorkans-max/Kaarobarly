@@ -79,6 +79,11 @@ export function registerRoutes(app: AppLike, db: Db) {
     const { businessType } = z.object({ businessType: ws.workspaceSchema.shape.businessType }).parse(req.body);
     res.json(ws.applyPreset(db, req.auth, businessType));
   });
+  // switch between the business types unlocked on this account; each keeps its own settings
+  app.post('/workspace/switch', need('businesses.manage'), (req: Req, res: Res) => {
+    const { businessType } = z.object({ businessType: ws.workspaceSchema.shape.businessType }).parse(req.body);
+    res.json(ws.switchType(db, req.auth, businessType));
+  });
 
   // ------------------------------------------------------------ business profiles
 
