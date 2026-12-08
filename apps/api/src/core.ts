@@ -645,6 +645,7 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['client', 'birthday', "text not null default ''"],
   ['client', 'tags', "text not null default '[]'"],
   ['stock_move', 'branch_id', 'text'],
+  ['client', 'business_type', "text not null default ''"],
 ];
 
 export abstract class BaseDb {

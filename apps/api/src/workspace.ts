@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BUSINESS_TYPES,
+  TYPE_CODES,
   FIELD_ENTITIES,
   FIELD_TYPES,
   MODULES,
@@ -15,7 +16,7 @@ import {
   type ModuleKey,
   type Workspace,
 } from '../../../packages/shared/src/index';
-import type { Db } from './core';
+import { now, type Db } from './core';
 import { HttpError, type AuthContext } from './perm';
 
 const fieldSchema = z
@@ -111,11 +112,45 @@ export function switchType(db: Db, auth: AuthContext, type: Workspace['businessT
  * The SaaS owner approved a request: "add" unlocks one more type; "change" replaces the type in
  * use (keeping custom fields and item types already in use, as the setup wizard does).
  */
+// ---------------------------------------------------------------- keeping business types apart
+
+const PRIMARY_KEY = 'type_primary';
+function setPrimary(db: Db, tenantId: string, type: Workspace['businessType']) {
+  db.run('insert into tenant_setting (tenant_id, key, value, updated_at) values (?,?,?,?) on conflict (tenant_id, key) do update set value = excluded.value, updated_at = excluded.updated_at', tenantId, PRIMARY_KEY, JSON.stringify(type), now());
+}
+/** The type the account started with: its numbering never changes. */
+export function primaryType(db: Db, tenantId: string): Workspace['businessType'] {
+  const r = db.get('select value from tenant_setting where tenant_id = ? and key = ?', tenantId, PRIMARY_KEY);
+  if (r) return JSON.parse(r.value);
+  const t = getWorkspace(db, tenantId).businessType;
+  setPrimary(db, tenantId, t);
+  return t;
+}
+/** The type in use now, and whether the account has more than one (then customers and numbering are kept apart). */
+export function typeScope(db: Db, tenantId: string): { type: Workspace['businessType']; multi: boolean; primary: Workspace['businessType']; code: string } {
+  const ws = getWorkspace(db, tenantId);
+  const multi = ws.types.length > 1;
+  const primary = multi ? primaryType(db, tenantId) : ws.businessType;
+  return { type: ws.businessType, multi, primary, code: multi && ws.businessType !== primary ? TYPE_CODES[ws.businessType] : '' };
+}
+
 export function grantType(db: Db, tenantId: string, kind: 'change' | 'add', type: Workspace['businessType']): Workspace {
   const cur = getWorkspace(db, tenantId);
   let ws: Workspace;
-  if (kind === 'add') ws = { ...cur, configured: true, types: [...new Set([...cur.types, type])] };
-  else {
+  if (kind === 'add') {
+    // the customers so far belong to the type the business started with; the walk-in customer stays shared
+    const first = db.get('select value from tenant_setting where tenant_id = ? and key = ?', tenantId, PRIMARY_KEY) ? primaryType(db, tenantId) : cur.businessType;
+    setPrimary(db, tenantId, first);
+    db.run("update client set business_type = ? where tenant_id = ? and business_type = '' and category <> 'Walk-in'", first, tenantId);
+    ws = { ...cur, configured: true, types: [...new Set([...cur.types, type])] };
+  } else {
+    // a changed (not added) type takes over the numbering
+    if (cur.types.length <= 1) setPrimary(db, tenantId, type);
+    else {
+      // the replaced type's customers and its place as the first type move to the new one
+      if (primaryType(db, tenantId) === cur.businessType) setPrimary(db, tenantId, type);
+      db.run('update client set business_type = ? where tenant_id = ? and business_type = ?', type, tenantId, cur.businessType);
+    }
     const preset = workspaceFromPreset(type);
     const ids = new Set(cur.customFields.map((f) => `${f.entity}:${f.label.toLowerCase()}`));
     preset.customFields = [...cur.customFields, ...preset.customFields.filter((f) => !ids.has(`${f.entity}:${f.label.toLowerCase()}`))];

@@ -175,7 +175,7 @@ Priority from the spec: M = MVP, S = phase 2, C = phase 3.
 3. Invoice versions: edit a final invoice, keep every old version, history and "Revised v2" on the PDF. ✅ done
 4. Freelancer project proposals: requirements, feature list with price per feature, optional features, milestones, templates. ✅ done
 5. Business editions: lock, requests, owner approval and add-on pricing, per-type modules/wording/fields, switcher. ✅ done
-   - Still open: customers and numbering kept apart per business type (today every type shares one customer list).
+   - Customers and numbering kept apart per type ✅: once a second type is added, existing customers belong to the first type, new ones to the type in use (or "All business types"); an added type numbers its own series (INV-RST-00001) while the first keeps its own. Replacing a type carries its customers across.
 6. Sidebar styles that follow the navigation style. ✅ done
 
 **Batch 2** — retail. ✅ done

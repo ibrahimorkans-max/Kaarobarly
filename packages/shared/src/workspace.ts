@@ -162,6 +162,11 @@ export const BUSINESS_TYPES = [
   'other',
 ] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
+/** Short code in document numbers of an added business type (INV-RST-00001). */
+export const TYPE_CODES: Record<BusinessType, string> = {
+  services: 'SRV', retail: 'RTL', wholesale: 'WHS', manufacturing: 'MFG', restaurant: 'RST', clinic: 'CLN',
+  construction: 'CON', transport: 'TRN', education: 'EDU', rental: 'RNT', freelancer: 'FRL', other: 'OTH',
+};
 
 export interface Preset {
   name: string;

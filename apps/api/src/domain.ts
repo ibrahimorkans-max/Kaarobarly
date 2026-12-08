@@ -4,6 +4,7 @@ import {
   DOC_LANGUAGES,
   QR_MODES,
   RATE_SCALE,
+  BUSINESS_TYPES,
   financialYear,
   minorFactor,
   precisionOf,
@@ -23,6 +24,7 @@ import {
   type Service,
 } from '../../../packages/shared/src/index';
 import { HttpError, type AuthContext } from './perm';
+import { typeScope } from './workspace';
 import { accountTypeFor, defaultAccount, ensureAccounts, ownedAccount } from './accounts';
 import { Converter, findRate, inBase, reportingCurrency } from './fx';
 import { totalCash } from './accounts';
@@ -94,6 +96,7 @@ export const clientSchema = z.object({
   priceList: z.enum(['', 'retail', 'wholesale', 'member']).default(''),
   birthday: z.union([z.string().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Birthday: use 1990-05-14 or 05-14'), z.literal('')]).default(''),
   tags: z.array(z.string().trim().toLowerCase().min(1).max(30)).max(20).default([]),
+  businessType: z.union([z.enum(BUSINESS_TYPES), z.literal('')]).optional(),
   notes: text(4000),
   status: z.enum(['active', 'inactive']).default('active'),
   custom: customSchema,
@@ -270,6 +273,7 @@ export function mapClient(r: Row): Client {
     creditLimit: r.credit_limit,
     priceList: r.price_list ?? '',
     birthday: r.birthday ?? '',
+    businessType: r.business_type ?? '',
     tags: (() => {
       try {
         return JSON.parse(r.tags ?? '[]');
@@ -527,11 +531,13 @@ const CLIENT_SELECT = `
 
 export function listClients(db: Db, tenantId: string, q: string, limit: number, offset: number): Client[] {
   const like = `%${q}%`;
+  // with more than one business type, each type sees its own customers (and the shared ones)
+  const scope = typeScope(db, tenantId);
   return db
     .all(
-      `${CLIENT_SELECT} where c.tenant_id = ? and (c.name like ? or c.phone like ? or c.contact_person like ? or c.city like ? or c.tags like ?)
+      `${CLIENT_SELECT} where c.tenant_id = ? and c.business_type in ('', ?) and (c.name like ? or c.phone like ? or c.contact_person like ? or c.city like ? or c.tags like ?)
        order by c.name collate nocase limit ? offset ?`,
-      tenantId, like, like, like, like, `%"${q.toLowerCase()}"%`, limit, offset,
+      tenantId, scope.multi ? scope.type : '', like, like, like, like, `%"${q.toLowerCase()}"%`, limit, offset,
     )
     .map(mapClient);
 }
@@ -594,13 +600,16 @@ function writeInstallments(db: Db, tenantId: string, invoiceId: string, installm
 
 /** Next invoice or quotation number. With yearly reset the financial year is part of the number, e.g. INV-2026-27-00001. */
 export function nextDocNumber(db: Db, tenantId: string, business: Row, kind: 'invoice' | 'quote' | 'debit', date: string): string {
-  const prefix = kind === 'invoice' ? business.invoice_prefix : kind === 'debit' ? 'DN-' : 'QT-';
+  // an added business type gets its own series (INV-RST-00001); the first type keeps its numbering
+  const { code, type } = typeScope(db, tenantId);
+  const prefix = (kind === 'invoice' ? business.invoice_prefix : kind === 'debit' ? 'DN-' : 'QT-') + (code ? `${code}-` : '');
+  const series = code ? `:${type}` : '';
   if (business.number_reset === 'yearly') {
     const fy = financialYear(date, business.fy_start_month);
-    const seq = db.nextCounter(tenantId, `${kind}:${business.id}:${fy}`);
+    const seq = db.nextCounter(tenantId, `${kind}:${business.id}:${fy}${series}`);
     return `${prefix}${fy}-${String(seq).padStart(5, '0')}`;
   }
-  const seq = db.nextCounter(tenantId, `${kind}:${business.id}`);
+  const seq = db.nextCounter(tenantId, `${kind}:${business.id}${series}`);
   return `${prefix}${String(seq).padStart(5, '0')}`;
 }
 const assignNumber = (db: Db, tenantId: string, business: Row, date: string, docType = 'invoice') => nextDocNumber(db, tenantId, business, docType === 'debit_note' ? 'debit' : 'invoice', date);

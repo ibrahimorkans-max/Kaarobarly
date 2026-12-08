@@ -19,6 +19,7 @@ import { now, today, uid, type Db, type Row } from './core';
 import { getSetting, setSetting } from './growth';
 import { HttpError, type AuthContext } from './perm';
 import { addMove } from './stock';
+import { typeScope } from './workspace';
 
 // Customers and growth (portable: also runs on the phone, except sending email).
 
@@ -84,14 +85,15 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 
 /** Customers who match a segment, with what they spent and when they last bought. */
 export function segmentMembers(db: Db, tenantId: string, seg: Segment): SegmentMember[] {
+  const scope = typeScope(db, tenantId);
   const rows = db.all(
     `select c.id, c.name, c.phone, c.whatsapp, c.category, c.tags, c.birthday,
        coalesce((select sum(i.total) from invoice i where i.client_id = c.id and i.status = 'final' and i.doc_type = 'invoice'), 0) as spent,
        coalesce((select max(i.issue_date) from invoice i where i.client_id = c.id and i.status = 'final' and i.doc_type = 'invoice'), '') as last_visit,
        coalesce((select sum(i.total) from invoice i where i.client_id = c.id and i.status = 'final' and i.doc_type = 'invoice'), 0)
          - coalesce((select sum(a.amount) from payment_allocation a join invoice i on i.id = a.invoice_id where i.client_id = c.id and i.status = 'final'), 0) as owes
-     from client c where c.tenant_id = ? and c.status = 'active' and c.name <> 'Walk-in customer' order by c.name collate nocase limit 5000`,
-    tenantId,
+     from client c where c.tenant_id = ? and c.status = 'active' and c.category <> 'Walk-in' and c.business_type in ('', ?) order by c.name collate nocase limit 5000`,
+    tenantId, scope.multi ? scope.type : '',
   );
   const t = today();
   return rows

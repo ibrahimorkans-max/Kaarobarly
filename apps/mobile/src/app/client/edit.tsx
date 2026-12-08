@@ -5,12 +5,12 @@ import { Btn, Card, Chips, Field, IconBtn, Loading, Row, Screen, Section } from 
 import { useWorkspace } from '@/lib/workspace';
 import { api } from '@/lib/api';
 import { useTheme, useToast } from '@/lib/app-context';
-import { cleanTags, moneyToInput, parseMoney, type Client } from '@/lib/shared';
+import { PRESETS, cleanTags, moneyToInput, parseMoney, type BusinessType, type Client } from '@/lib/shared';
 
 type Form = Omit<Client, 'id' | 'openingBalance' | 'creditLimit' | 'outstanding' | 'credit'> & { openingBalance: string; creditLimit: string };
 const blank: Form = {
   name: '', contactPerson: '', phone: '', whatsapp: '', email: '', cnic: '', ntn: '', address: '', city: '', province: '', country: 'Pakistan',
-  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', priceList: '', birthday: '', tags: [], notes: '', status: 'active', custom: {},
+  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', priceList: '', birthday: '', tags: [], businessType: '', notes: '', status: 'active', custom: {},
 };
 
 export default function ClientEdit() {
@@ -23,7 +23,13 @@ export default function ClientEdit() {
   const [tagText, setTagText] = useState('');
   const [error, setError] = useState('');
   const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
-  const { t: term, fields } = useWorkspace();
+  const { t: term, fields, ws } = useWorkspace();
+  // with more than one business type, a customer belongs to the type in use unless shared with all
+  const multi = ws.types.length > 1;
+  useEffect(() => {
+    if (!id && multi) set({ businessType: ws.businessType });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, multi, ws.businessType]);
   const one = term('client');
 
   useEffect(() => {
@@ -140,6 +146,16 @@ export default function ClientEdit() {
           <Field style={{ flex: 1 }} label="Birthday" value={f.birthday} onChangeText={(v) => set({ birthday: v.replace(/[^0-9-]/g, '').slice(0, 10) })} placeholder="1990-05-14 or 05-14" keyboardType="numbers-and-punctuation" />
           <Field style={{ flex: 1 }} label="Tags" value={tagText} onChangeText={setTagText} placeholder="vip, regular" autoCapitalize="none" />
         </Row>
+        {multi ? (
+          <Chips
+            value={f.businessType ? 'type' : 'all'}
+            onChange={(v) => set({ businessType: v === 'all' ? '' : f.businessType || ws.businessType })}
+            options={[
+              { value: 'type', label: `${PRESETS[(f.businessType || ws.businessType) as BusinessType]?.name ?? 'This type'} only` },
+              { value: 'all', label: 'All business types' },
+            ]}
+          />
+        ) : null}
         <Chips<Client['priceList']> value={f.priceList || 'retail'} onChange={(v) => set({ priceList: v })} options={[{ value: 'retail', label: 'Retail prices' }, { value: 'wholesale', label: 'Wholesale prices' }, { value: 'member', label: 'Member prices' }]} />
         <Field label="Notes" value={f.notes} onChangeText={(v) => set({ notes: v })} multiline />
         <Chips

@@ -272,6 +272,8 @@ export interface Client {
   birthday: string;
   /** free labels such as vip, wholesale, regular */
   tags: string[];
+  /** the business type this customer belongs to ('' = shared by all types) */
+  businessType: string;
   notes: string;
   status: 'active' | 'inactive';
   /** values for the workspace's custom client fields */

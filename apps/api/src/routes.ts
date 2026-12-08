@@ -115,14 +115,17 @@ export function registerRoutes(app: AppLike, db: Db) {
   app.get('/clients/:id', (req: Req, res: Res) => res.json(d.getClient(db, T(req), String(req.params.id))));
   app.get('/clients/:id/ledger', need('invoices.view'), (req: Req, res: Res) => res.json(d.clientLedger(db, T(req), String(req.params.id))));
   app.post('/clients', need('clients.manage'), (req: Req, res: Res) => {
-    const id = upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse(req.body)));
+    // a new customer belongs to the business type in use, unless the app says otherwise ('' = shared)
+    const body = d.clientSchema.parse(req.body);
+    if (body.businessType === undefined) { const s = ws.typeScope(db, T(req)); body.businessType = s.multi ? s.type : ''; }
+    const id = upsert(db, 'client', T(req), withCustom(T(req), 'client', body));
     db.audit(T(req), req.auth.userId, 'client.create', 'client', id);
     res.status(201).json(d.getClient(db, T(req), id));
   });
   app.put('/clients/:id', need('clients.manage'), (req: Req, res: Res) => {
     // fields an older app does not send keep their saved values
     const saved = d.getClient(db, T(req), String(req.params.id));
-    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse({ priceList: saved.priceList, birthday: saved.birthday, tags: saved.tags, ...req.body })), String(req.params.id));
+    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse({ priceList: saved.priceList, birthday: saved.birthday, tags: saved.tags, businessType: saved.businessType, ...req.body })), String(req.params.id));
     db.audit(T(req), req.auth.userId, 'client.update', 'client', String(req.params.id));
     res.json(d.getClient(db, T(req), String(req.params.id)));
   });
