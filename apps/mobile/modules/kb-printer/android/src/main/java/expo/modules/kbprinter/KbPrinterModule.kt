@@ -9,11 +9,14 @@ import android.util.Base64
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.UUID
 
 /**
  * Sends raw bytes (ESC/POS, TSPL, ZPL) to a paired Bluetooth Classic printer over the serial port
  * profile. One connection is kept open and reused; it reconnects once if the printer dropped it.
+ * Network printers (kitchen printers on the shop's Wi-Fi or cable) get the bytes over TCP, port 9100.
  */
 class KbPrinterModule : Module() {
   private val spp: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -57,6 +60,22 @@ class KbPrinterModule : Module() {
           close()
           send(connected(addr), bytes)
         }
+      }
+      true
+    }
+
+    AsyncFunction("writeTcp") { host: String, port: Int, base64: String ->
+      val bytes = Base64.decode(base64, Base64.DEFAULT)
+      try {
+        Socket().use { s ->
+          s.connect(InetSocketAddress(host, port), 5000)
+          s.soTimeout = 5000
+          val out = s.getOutputStream()
+          out.write(bytes)
+          out.flush()
+        }
+      } catch (e: Exception) {
+        throw CodedException("NET_FAILED", "Could not reach the printer at $host:$port. Is it on and on the same network?", e)
       }
       true
     }

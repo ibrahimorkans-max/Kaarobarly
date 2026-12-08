@@ -56,8 +56,16 @@
         "expo-image-picker",
         {
           "photosPermission": "Tijar uses your photos to attach payment proofs, logos and receipts.",
-          "cameraPermission": false,
+          "cameraPermission": "Tijar uses the camera for attendance selfies.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Tijar checks you are at the shop when you check in for attendance.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ],
       [

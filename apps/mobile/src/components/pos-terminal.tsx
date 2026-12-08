@@ -15,6 +15,8 @@ import { DISCOUNT_REASONS, PRICE_LIST_LABELS, hhmm, onMenuNow, soldOut, packUnit
 import { useWorkspace } from '@/lib/workspace';
 import { drawerEscPos, receiptEscPos } from '@/lib/escpos';
 import { getPrinters, sendBytes, type PrinterSettings } from '@/lib/printer';
+import { openCustomerDisplay, publishDisplay } from '@/lib/customer-display';
+import { connectScale, disconnectScale, readWeight, scaleConnected, scaleSupported } from '@/lib/scale';
 
 interface CartLine extends PosLine {
   key: string;
@@ -48,9 +50,13 @@ interface CounterSettings {
   drawer: boolean;
   /** seconds the "change due" screen stays before going back to the products; 0 = no screen */
   changeSecs: 0 | 3 | 5;
+  /** send the cart to a customer-facing screen */
+  display: boolean;
+  /** a USB scale is used at this till */
+  scale: boolean;
 }
 const COUNTER_KEY = 'tijar.posCounter';
-const COUNTER_DEFAULTS: CounterSettings = { autoPrint: true, copies: 1, drawer: true, changeSecs: 3 };
+const COUNTER_DEFAULTS: CounterSettings = { autoPrint: true, copies: 1, drawer: true, changeSecs: 3, display: false, scale: false };
 const ORDER_TYPES = ['Walk-in', 'Takeaway', 'Pickup', 'Drive-thru', 'Delivery'] as const;
 type Sale = { invoice: Invoice; payments: Payment[]; change: number };
 
@@ -114,6 +120,9 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const [approval, setApproval] = useState<{ why: string; pin: string; retry: (pin: string) => void } | null>(null);
   const [drawerReason, setDrawerReason] = useState<string | null>(null);
   const [last, setLast] = useState<Sale | null>(null);
+  // the last sale, for the customer display's thank-you screen
+  const [thanks, setThanks] = useState<{ total: number; change: number } | null>(null);
+  const [weighing, setWeighing] = useState('');
   useEffect(() => {
     void getPrinters().then(setPrinters);
     void local.get<Partial<CounterSettings>>(COUNTER_KEY).then((c) => c && setCounter({ ...COUNTER_DEFAULTS, ...c }));
@@ -210,6 +219,33 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const totals = computeInvoice({ lines: [...priced, ...extraLines], overallDiscountType: 'fixed', overallDiscountValue: allBillOff, charges: [], taxInclusive: !!business?.taxInclusive, rounding: business?.rounding ?? 'none', precision });
   const total = totals.total;
 
+  // the customer display follows the cart, then thanks the customer for a while after paying
+  useEffect(() => {
+    if (cart.length) setThanks(null);
+  }, [cart.length]);
+  useEffect(() => {
+    if (!thanks) return;
+    const t = setTimeout(() => setThanks(null), 20_000);
+    return () => clearTimeout(t);
+  }, [thanks]);
+  const displayKey = JSON.stringify([counter.display, paying.map((l) => [l.name, l.qty, lineTotal(l) - lineDisc(l)]), total, thanks, business?.id]);
+  useEffect(() => {
+    if (!counter.display) return;
+    const state = paying.length ? 'cart' : thanks ? 'paid' : 'idle';
+    publishDisplay({
+      shop: business?.tradingName || business?.legalName || '',
+      state,
+      lines: state === 'cart' ? priced.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit, total: lineTotal(l) - lineDisc(l) })) : [],
+      discount: state === 'cart' ? Math.max(0, priced.reduce((s, l) => s + lineDisc(l), 0) + allBillOff) : 0,
+      total: state === 'paid' ? thanks!.total : state === 'cart' ? total : 0,
+      paid: state === 'paid' ? thanks!.total : 0,
+      change: state === 'paid' ? thanks!.change : 0,
+      currency: business?.currency ?? 'PKR',
+      precision,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayKey]);
+
   // live promotions, member discount and points value from the server rules (works offline too)
   const previewKey = JSON.stringify([paying.map((l) => [l.serviceId, l.qty, l.unitPrice]), clientId, coupon]);
   useEffect(() => {
@@ -253,7 +289,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   /** the catalogue price for this customer's list, quantity and today */
   const priceOf = useCallback((serviceId: string | null, qty: number, fallback: number) => {
     const s = serviceId ? all.find((x) => x.id === serviceId) : null;
-    return s ? unitPriceFor(s, { list, qty }) : fallback;
+    return s ? unitPriceFor(s, { list, qty, branch: shift?.businessId }) : fallback;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.data, list]);
   // a customer on the wholesale or member list: re-price what is already in the bill
@@ -270,13 +306,13 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     const key = newKey();
     // serial-tracked items are one per line, each with its own number
     if (s.trackSerial) {
-      setCart((c) => [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, description: '', auto: !pack }]);
+      setCart((c) => [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units, branch: shift?.businessId }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, description: '', auto: !pack }]);
       return setNoteFor({ key, serial: true, text: '' });
     }
     setCart((c) => {
       const i = c.findIndex((l) => l.serviceId === s.id && l.name === name && !l.description);
       if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: l.qty + units, unitPrice: l.auto ? priceOf(s.id, l.qty + units, l.unitPrice) : l.unitPrice } : l));
-      return [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, auto: !pack }];
+      return [...c, { key, serviceId: s.id, name, qty: units, unit: s.unit, unitPrice: pack ? packUnitPrice(pack, s.defaultPrice) : unitPriceFor(s, { list, qty: units, branch: shift?.businessId }), discountType: 'percent', discountValue: s.defaultDiscountBp, taxRateBp: s.taxRateBp, auto: !pack }];
     });
     if (s.upsell.length) {
       const extra = s.upsell.map((id) => all.find((x) => x.id === id)?.name).filter(Boolean);
@@ -298,6 +334,28 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     setUnknown(code);
   };
 
+  /** Put the scale's reading on a cart line. */
+  async function weigh(key: string) {
+    setWeighing(key);
+    try {
+      const g = await readWeight();
+      if (g <= 0) throw new Error('The scale shows nothing. Put the item on it.');
+      setQty(key, g);
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setWeighing('');
+    }
+  }
+  async function toggleScale(on: boolean) {
+    try {
+      if (on) await connectScale();
+      else await disconnectScale();
+      saveCounter({ scale: on });
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  }
   const setQty = (key: string, qty: number) => setCart((c) => (qty <= 0 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, qty, unitPrice: l.auto ? priceOf(l.serviceId, qty, l.unitPrice) : l.unitPrice } : l))));
   const reset = () => {
     setCart([]);
@@ -407,6 +465,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
       const detail = await api<{ payments: Payment[] }>(`/invoices/${r.invoice.id}`).catch(() => ({ payments: [] as Payment[] }));
       const sale = { invoice: r.invoice, payments: detail.payments, change: r.change };
       setLast(sale);
+      setThanks({ total: r.invoice.total, change: r.change });
       setApproval(null);
       const cashSale = (direct ?? tenders).some((x) => x.tender === 'cash');
       if (counter.autoPrint) {
@@ -603,7 +662,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
                   </Txt>
                   {(kids.length > 0 || s.packs.length > 0) && <Txt v="small">{[kids.length ? `${kids.length} ${kids.length === 1 ? "variant" : "variants"}` : '', ...s.packs.map((p) => p.unit)].filter(Boolean).join(' · ')}</Txt>}
                   <Row style={{ justifyContent: 'space-between' }}>
-                    <Txt style={{ fontWeight: '800', color: th.primary }}>{m(unitPriceFor(s, { list }))}</Txt>
+                    <Txt style={{ fontWeight: '800', color: th.primary }}>{m(unitPriceFor(s, { list, branch: shift?.businessId }))}</Txt>
                     {inCart > 0 ? <Badge status="unpaid" label={`×${qtyToString(inCart)}`} /> : s.onHand !== undefined ? <Txt v="small" color={out ? th.danger : undefined}>{out ? 'Out' : qtyToString(s.onHand)}</Txt> : null}
                   </Row>
                 </Pressable>
@@ -633,6 +692,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
             <IconBtn icon="remove" label={`Less ${l.name}`} onPress={() => setQty(l.key, l.qty - 1000)} />
             <Txt style={{ minWidth: 34, textAlign: 'center', fontWeight: '800' }}>{qtyToString(l.qty)}</Txt>
             <IconBtn icon="add" label={`More ${l.name}`} onPress={() => setQty(l.key, l.qty + 1000)} />
+            {counter.scale && scaleSupported() && <IconBtn icon={weighing === l.key ? 'hourglass-outline' : 'scale-outline'} label={`Weigh ${l.name}`} onPress={() => weigh(l.key)} />}
             <Txt style={{ minWidth: 76, textAlign: 'right', fontWeight: '700' }}>{m(lineTotal(l))}</Txt>
           </Row>
         ))}
@@ -820,6 +880,23 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
           <Row style={{ justifyContent: 'space-between' }}>
             <Txt style={{ flex: 1, fontWeight: '700' }}>Open the cash drawer on cash sales</Txt>
             <Switch accessibilityLabel="Open cash drawer" value={counter.drawer} onValueChange={(v) => saveCounter({ drawer: v })} />
+          </Row>
+        )}
+        <Row style={{ justifyContent: 'space-between' }}>
+          <View style={{ flex: 1 }}>
+            <Txt style={{ fontWeight: '700' }}>Customer display</Txt>
+            <Txt v="small">Shows the items and total to the customer: a second screen on this computer, or a tablet signed in to the shop (Counter → Customer display).</Txt>
+          </View>
+          <Switch accessibilityLabel="Customer display" value={counter.display} onValueChange={(v) => saveCounter({ display: v })} />
+        </Row>
+        {counter.display && <Btn kind="secondary" icon="tv-outline" title="Open the customer display" onPress={() => { if (!openCustomerDisplay()) { setSheet(''); router.push('/pos/display'); } }} />}
+        {scaleSupported() && (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Txt style={{ fontWeight: '700' }}>USB scale</Txt>
+              <Txt v="small">Plug the scale in, turn this on and pick its port. A scale button then appears on each cart line.</Txt>
+            </View>
+            <Switch accessibilityLabel="USB scale" value={counter.scale && scaleConnected()} onValueChange={toggleScale} />
           </Row>
         )}
         <Btn kind="secondary" icon="print-outline" title="Printers" onPress={() => { setSheet(''); router.push('/printers'); }} />

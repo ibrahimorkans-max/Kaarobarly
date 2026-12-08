@@ -7,7 +7,7 @@ import { Badge, Btn, Card, Chips, DateField, Field, KV, Loading, Row, Screen, Se
 import { api, useApi } from '@/lib/api';
 import { useAuth, useToast } from '@/lib/app-context';
 import { buyingDocHtml, type Paper } from '@/lib/pdf';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, qtyToString, type BusinessProfile, type GoodsReceipt, type InvoiceTemplate, type PaymentMethod, type Purchase, type PurchaseOrder, type Service, type Supplier } from '@/lib/shared';
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, parseMoney, qtyToString, type BusinessProfile, type GoodsReceipt, type InvoiceTemplate, type PaymentMethod, type Purchase, type PurchaseOrder, type Service, type Supplier } from '@/lib/shared';
 
 /** Goods received: what actually arrived. Stock goes up; the bill can be made from it. */
 export default function ReceiptScreen() {
@@ -23,6 +23,7 @@ export default function ReceiptScreen() {
   const [date, setDate] = useState(todayStr());
   const [lines, setLines] = useState<EditLine[]>([]);
   const [notes, setNotes] = useState('');
+  const [landed, setLanded] = useState('');
   const [busy, setBusy] = useState('');
   const [bill, setBill] = useState<{ billNo: string; method: PaymentMethod; credit: boolean; dueDate: string } | null>(null);
   const [viewer, setViewer] = useState(false);
@@ -54,7 +55,7 @@ export default function ReceiptScreen() {
     setBusy('save');
     try {
       const saved = await api<GoodsReceipt>('/goods-receipts', {
-        body: { businessId: business.id, supplierId, orderId: orderId ?? null, date, notes, lines: lines.map(({ maxQty: _m, ...l }) => l) },
+        body: { businessId: business.id, supplierId, orderId: orderId ?? null, date, notes, landedCost: landed.trim() ? Math.max(0, parseMoney(landed) ?? 0) : 0, lines: lines.map(({ maxQty: _m, ...l }) => l) },
       });
       toast(`${saved.number} recorded · stock updated`);
       router.replace({ pathname: '/receipt/[id]', params: { id: saved.id } });
@@ -119,6 +120,7 @@ export default function ReceiptScreen() {
           <KV k="Received" v={fd(g.date)} />
           {!!g.orderNumber && <KV k="Against order" v={g.orderNumber} />}
           <KV k="Value" v={fm(g.total, g)} bold />
+          {!!g.landedCost && <KV k="Freight, duty and loading" v={fm(g.landedCost, g)} />}
         </Card>
         <Section title="Items received">
           <Card>
@@ -213,6 +215,7 @@ export default function ReceiptScreen() {
           <Txt v="small">Sales take the batch that expires first. Expired batches cannot be sold.</Txt>
         </Section>
       )}
+      <Field label="Freight, duty and loading (optional)" money value={landed} onChangeText={setLanded} placeholder="0" hint="Shared over the items by value and added to their stock cost." />
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline placeholder="e.g. 2 bags damaged, vehicle no." />
       <Btn icon="checkmark" title="Save · add to stock" onPress={save} loading={busy === 'save'} disabled={!!busy} />
       <View style={{ height: 20 }} />

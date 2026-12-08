@@ -140,6 +140,8 @@ export interface PurchaseOrder {
 
 export interface GoodsReceipt {
   id: string;
+  /** freight, duty and other costs to bring the goods in; added to the stock cost */
+  landedCost?: number;
   number: string;
   businessId: string;
   supplierId: string;

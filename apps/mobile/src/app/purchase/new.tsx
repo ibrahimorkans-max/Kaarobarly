@@ -57,6 +57,7 @@ export default function NewPurchase() {
   const [notes, setNotes] = useState('');
   const [reference, setReference] = useState('');
   const [taxPaid, setTaxPaid] = useState('');
+  const [landed, setLanded] = useState('');
   /** how the bill is paid: all now, all later, part now, or on a schedule */
   const [payMode, setPayMode] = useState<'paid' | 'unpaid' | 'partial' | 'installments'>('paid');
   const onPlan = payMode === 'installments';
@@ -89,6 +90,7 @@ export default function NewPurchase() {
     setNotes(p.notes);
     setReference(p.reference ?? '');
     setTaxPaid(p.taxAmount ? moneyToInput(p.taxAmount, p.currencyPrecision) : '');
+    setLanded(p.landedCost ? moneyToInput(p.landedCost, p.currencyPrecision) : '');
     const pl = p.installments ?? [];
     setPayMode(!pl.length ? 'paid' : pl.length === 1 && !pl[0].paid ? 'unpaid' : 'installments');
     if (pl.length === 1) setDueOn(pl[0].dueDate);
@@ -193,6 +195,7 @@ export default function NewPurchase() {
         notes: notes.trim(),
         reference: method === 'cash' ? '' : reference.trim(),
         taxAmount: taxPaid.trim() ? (parseMoney(taxPaid) ?? 0) : 0,
+        landedCost: landed.trim() ? Math.max(0, parseMoney(landed) ?? 0) : 0,
         installments: planBody(),
         attachment,
         ...(id ? {} : { clientRequestId: requestId.current }),
@@ -388,6 +391,7 @@ export default function NewPurchase() {
           </View>
           <Field label="Or type your own category" value={CATEGORIES.includes(category) ? '' : category} onChangeText={(v) => setCategory(v || 'Purchases')} placeholder="e.g. Spare parts" />
           <Field label="Sales tax in this bill (optional)" money value={taxPaid} onChangeText={setTaxPaid} placeholder="0" hint="Counts as input tax in the Tax centre" />
+          <Field label="Freight, duty and loading (optional)" money value={landed} onChangeText={setLanded} placeholder="0" hint="Shared over the stock items by value and added to their cost. Not added to this bill." />
           <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline />
           <Card>
             <Txt v="label">Bill photo (optional)</Txt>

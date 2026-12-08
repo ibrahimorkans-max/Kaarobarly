@@ -4,10 +4,12 @@ import { View } from 'react-native';
 import { BarcodeScanner } from '@/components/scanner';
 import { Badge, Btn, Card, Chips, Empty, IconBtn, Loader, Row, Screen, SearchBar, Txt, fm } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
-import { useToast } from '@/lib/app-context';
+import { useAuth, useToast } from '@/lib/app-context';
 import { qtyToString, type Service, type StockAlert, type StockSummary } from '@/lib/shared';
 
 type Filter = 'all' | 'low' | 'out';
+type Costing = 'latest' | 'average' | 'fifo';
+const COSTING: Record<Costing, string> = { latest: 'Latest price', average: 'Average cost', fifo: 'First in, first out' };
 
 /** What is in stock, its value, and what is running low. */
 export default function Stock() {
@@ -17,6 +19,18 @@ export default function Stock() {
   const [filter, setFilter] = useState<Filter>('all');
   const [scan, setScan] = useState(false);
   const alerts = useApi<StockAlert[]>('/stock/alerts');
+  const { can } = useAuth();
+  const costing = useApi<{ method: Costing }>('/stock/costing');
+  async function setCosting(method: Costing) {
+    try {
+      await api('/stock/costing', { method: 'PUT', body: { method } });
+      costing.reload();
+      reload();
+      toast(`Stock is now costed by ${COSTING[method].toLowerCase()}. Sales from now on use it.`);
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  }
   const urgent = (alerts.data ?? []).filter((a) => a.level !== 'info').length;
   const needle = q.trim().toLowerCase();
   const shown = (data?.items ?? []).filter(
@@ -49,6 +63,16 @@ export default function Stock() {
                 {data.outCount > 0 && <Badge status="overdue" label={`${data.outCount} out of stock`} />}
               </View>
             </Row>
+            {costing.data && (
+              <View style={{ gap: 4, marginTop: 10 }}>
+                <Txt v="small">Cost sold stock by</Txt>
+                {can('stock.manage') ? (
+                  <Chips<Costing> value={costing.data.method} onChange={setCosting} options={(Object.keys(COSTING) as Costing[]).map((k) => ({ value: k, label: COSTING[k] }))} />
+                ) : (
+                  <Txt style={{ fontWeight: '700' }}>{COSTING[costing.data.method]}</Txt>
+                )}
+              </View>
+            )}
           </Card>
         )}
         <Row gap={8}>

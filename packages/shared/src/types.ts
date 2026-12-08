@@ -113,6 +113,8 @@ export const PURCHASE_PAY_STATUS_LABELS: Record<PurchasePayStatus, string> = { p
 
 export interface Purchase {
   id: string;
+  /** freight, duty and other costs to bring the goods in; added to the stock cost, not to the bill */
+  landedCost?: number;
   number: string;
   businessId: string;
   supplier: string;
@@ -337,6 +339,8 @@ export interface Service {
   packs: { unit: string; qty: number; price: number }[];
   /** price on the wholesale and member lists (0 = retail price) */
   listPrices: { wholesale?: number; member?: number };
+  /** a different shelf price in some branches, by business id (missing = the normal price) */
+  branchPrices?: Record<string, number>;
   /** buy more, pay less per unit */
   tiers: { minQty: number; price: number }[];
   /** a sale price between two dates */

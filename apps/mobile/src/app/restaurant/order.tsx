@@ -8,8 +8,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import type { Paper } from '@/lib/pdf';
 import { kotHtml } from '@/lib/restaurant-docs';
-import { kotEscPos } from '@/lib/escpos';
-import { getPrinters, sendBytes } from '@/lib/printer';
+import { getPrinters, kitchenAuto, printKots } from '@/lib/printer';
 import { ApiError } from '@/lib/api';
 import { todayStr } from '@/components/ui';
 import { ORDER_KIND_LABELS, hhmm, onMenuNow, qtyToString, soldOut, type Kot, type OrderLine, type RestaurantSettings, type Service, type TableOrder } from '@/lib/shared';
@@ -76,9 +75,9 @@ export default function OrderScreen() {
     try {
       if (!(await save())) return;
       const k = await api<Kot[]>(`/orders/${id}/kot`, { method: 'POST' });
-      const pr = (await getPrinters()).kitchen;
-      if (pr?.autoPrint) {
-        await sendBytes(pr.address, kotEscPos(k, pr.widthMm)).then(
+      const pr = await getPrinters();
+      if (kitchenAuto(pr)) {
+        await printKots(k, pr).then(
           () => toast(`${k.length} ticket${k.length === 1 ? '' : 's'} sent to the kitchen`),
           (e: any) => (toast(`Kitchen printer: ${e.message}`, 'error'), setKots(k)),
         );
@@ -117,8 +116,8 @@ export default function OrderScreen() {
       setLines(r.order.lines);
       if (r.kot) {
         toast('Cancel ticket sent to the kitchen');
-        const pr = (await getPrinters()).kitchen;
-        if (pr?.autoPrint) await sendBytes(pr.address, kotEscPos([r.kot], pr.widthMm)).catch(() => undefined);
+        const pr = await getPrinters();
+        if (kitchenAuto(pr)) await printKots([r.kot], pr).catch(() => undefined);
       }
     } catch (e: any) {
       if (e instanceof ApiError && e.needsApproval) setVoiding((v) => v && { ...v, needPin: true });

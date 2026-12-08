@@ -12,6 +12,8 @@ interface KbPrinterNative {
   isEnabled(): boolean;
   bondedDevices(): Promise<PairedPrinter[]>;
   write(address: string, base64: string): Promise<boolean>;
+  /** raw bytes to a network printer (usually port 9100) */
+  writeTcp?(host: string, port: number, base64: string): Promise<boolean>;
   disconnect(): Promise<boolean>;
 }
 

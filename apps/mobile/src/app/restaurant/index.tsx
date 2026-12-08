@@ -2,6 +2,7 @@ import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 import { DocumentViewer } from '@/components/doc-viewer';
+import { FloorPlan, autoPlace, fits, type FloorTable, type TableShape } from '@/components/floor-plan';
 import { Badge, Btn, Card, Chips, Empty, Field, Loader, Row, Screen, Section, Sheet, Txt, dt, fm } from '@/components/ui';
 import { API_URL, api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
@@ -9,11 +10,7 @@ import type { Paper } from '@/lib/pdf';
 import { qrSvg } from '@/lib/qr';
 import { ORDER_KIND_LABELS, TABLE_STATE_LABELS, moneyToInput, parseMoney, tableState, type Kot, type OrderKind, type RestaurantSettings, type TableOrder, type TableState } from '@/lib/shared';
 
-interface TableDef {
-  name: string;
-  area: string;
-  seats: number;
-}
+type TableDef = FloorTable;
 interface RiderRow {
   rider: string;
   orders: number;
@@ -39,10 +36,18 @@ export default function RestaurantScreen() {
   const [qrs, setQrs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [view, setView] = useState<'plan' | 'grid'>('plan');
+  // arranging the floor: a working copy of every table, and the one picked to move
+  const [arrange, setArrange] = useState<TableDef[] | null>(null);
+  const [pick, setPick] = useState('');
   const open = orders.data ?? [];
   const byTable = new Map(open.filter((o) => o.kind === 'dine_in').map((o) => [o.table, o]));
   const areas = [...new Set((tables.data ?? []).map((t) => t.area).filter(Boolean))];
   const shown = (tables.data ?? []).filter((t) => !area || t.area === area);
+  // the plan shows one area at a time (each area is its own room)
+  const planArea = areas.length > 1 ? area || areas[0] : '';
+  const inArea = (t: TableDef) => !planArea || t.area === planArea;
+  const planTables = autoPlace((arrange ?? tables.data ?? []).filter(inArea));
   const others = open.filter((o) => o.kind !== 'dine_in');
   const covers = open.filter((o) => o.kind === 'dine_in').reduce((s, o) => s + o.guests, 0);
   const reload = useCallback(() => {
@@ -91,13 +96,56 @@ export default function RestaurantScreen() {
       .split('\n')
       .map((l) => l.split(',').map((x) => x.trim()))
       .filter((p) => p[0])
-      .map(([name, a = '', seats = '4']) => ({ name: name.slice(0, 20), area: a.slice(0, 30), seats: Math.min(50, Number(seats) || 4) }));
+      .map(([name, a = '', seats = '4']) => {
+        // a table that keeps its name keeps its place and shape on the floor plan
+        const was = (tables.data ?? []).find((t) => t.name.toUpperCase() === name.slice(0, 20).toUpperCase());
+        return { name: name.slice(0, 20), area: a.slice(0, 30), seats: Math.min(50, Number(seats) || 4), ...(was ? { x: was.x ?? -1, y: was.y ?? -1, shape: was.shape ?? 'square' } : {}) };
+      });
     try {
       await api('/restaurant/tables', { method: 'PUT', body: { tables: list } });
       setEdit(null);
       tables.reload();
     } catch (e: any) {
       toast(e.message, 'error');
+    }
+  }
+  function startArrange() {
+    setArrange(tables.data ?? []);
+    setPick('');
+    if (areas.length > 1 && !area) setArea(areas[0]);
+  }
+  /** Tap a table to pick it, then an empty spot to move it there. */
+  function placeAt(x: number, y: number) {
+    if (!arrange || !pick) return;
+    const placed = autoPlace(arrange.filter(inArea));
+    const t = placed.find((p) => p.name === pick);
+    if (!t) return;
+    if (!fits(placed, t, x, y)) return toast(t.shape === 'long' ? 'A long table needs two free spots side by side.' : 'That spot is taken.', 'error');
+    setArrange(arrange.map((p) => (p.name === pick ? { ...p, x, y } : p)));
+  }
+  function setShape(shape: TableShape) {
+    if (!arrange || !pick) return;
+    const placed = autoPlace(arrange.filter(inArea));
+    const t = placed.find((p) => p.name === pick);
+    if (t && shape === 'long' && !fits(placed, { ...t, shape }, t.x ?? 0, t.y ?? 0)) return toast('Move the table first: a long table needs the spot to its right free.', 'error');
+    setArrange(arrange.map((p) => (p.name === pick ? { ...p, shape } : p)));
+  }
+  async function saveArrange() {
+    if (!arrange) return;
+    // fix every table's spot, including those placed automatically
+    const byName = new Map(autoPlace(arrange.filter(inArea)).map((t) => [t.name, t]));
+    const list = arrange.map((t) => byName.get(t.name) ?? t).map((t) => ({ name: t.name, area: t.area, seats: t.seats, x: t.x ?? -1, y: t.y ?? -1, shape: t.shape ?? 'square' }));
+    setBusy(true);
+    try {
+      await api('/restaurant/tables', { method: 'PUT', body: { tables: list } });
+      setArrange(null);
+      setPick('');
+      tables.reload();
+      toast('Floor plan saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
     }
   }
   /** Move the order to a free table, or merge another busy table into it. */
@@ -160,8 +208,18 @@ export default function RestaurantScreen() {
       <Loader loading={tables.loading && !tables.data} error={tables.data ? '' : tables.error} onRetry={reload}>
         <Section
           title={`Tables${covers ? ` · ${covers} guests seated` : ''}`}
-          action={can('pos.manage') ? <Btn small kind="ghost" title="Edit" onPress={() => setEdit((tables.data ?? []).map((t) => `${t.name}, ${t.area}, ${t.seats}`).join('\n'))} /> : undefined}>
-          {areas.length > 1 && <Chips value={area} onChange={setArea} options={[{ value: '', label: 'All' }, ...areas.map((a) => ({ value: a, label: a }))]} />}
+          action={
+            can('pos.manage') && !arrange ? (
+              <Row gap={4}>
+                {view === 'plan' && !!tables.data?.length && <Btn small kind="ghost" icon="move-outline" title="Arrange" onPress={startArrange} />}
+                <Btn small kind="ghost" title="Edit" onPress={() => setEdit((tables.data ?? []).map((t) => `${t.name}, ${t.area}, ${t.seats}`).join('\n'))} />
+              </Row>
+            ) : undefined
+          }>
+          {!!tables.data?.length && !arrange && (
+            <Chips value={view} onChange={setView} options={[{ value: 'plan', label: 'Floor plan' }, { value: 'grid', label: 'Cards' }]} />
+          )}
+          {areas.length > 1 && <Chips value={view === 'plan' || arrange ? planArea : area} onChange={setArea} options={[...(view === 'plan' || arrange ? [] : [{ value: '', label: 'All' }]), ...areas.map((a) => ({ value: a, label: a }))]} />}
           {shown.length === 0 ? (
             <Empty icon="grid-outline" title="No tables yet" hint="Add your tables to take dine-in orders." action={can('pos.manage') ? <Btn small title="Add tables" onPress={() => setEdit('T1, Hall, 4\nT2, Hall, 4\nT3, Hall, 2')} /> : undefined} />
           ) : (
@@ -174,6 +232,59 @@ export default function RestaurantScreen() {
                   </Row>
                 ))}
               </Row>
+              {arrange ? (
+                <>
+                  <Txt v="small">{pick ? `Tap an empty spot to move table ${pick} there.` : 'Tap a table to pick it, then tap where it should go.'}</Txt>
+                  <FloorPlan
+                    tables={planTables}
+                    arranging
+                    selected={pick}
+                    onSelect={(t) => setPick(t.name === pick ? '' : t.name)}
+                    onCell={placeAt}
+                    renderTable={(t) => (
+                      <Txt style={{ fontWeight: '800', fontSize: 13, color: t.name === pick ? '#fff' : th.text }} numberOfLines={1}>
+                        {t.name}
+                      </Txt>
+                    )}
+                  />
+                  {!!pick && (
+                    <Chips<TableShape>
+                      value={planTables.find((t) => t.name === pick)?.shape ?? 'square'}
+                      onChange={setShape}
+                      options={[{ value: 'square', label: 'Square' }, { value: 'round', label: 'Round' }, { value: 'long', label: 'Long (2 spots)' }]}
+                    />
+                  )}
+                  <Row gap={8}>
+                    <Btn style={{ flex: 1 }} kind="ghost" title="Cancel" onPress={() => (setArrange(null), setPick(''))} />
+                    <Btn style={{ flex: 1 }} title="Save floor plan" onPress={saveArrange} loading={busy} />
+                  </Row>
+                </>
+              ) : view === 'plan' ? (
+                <FloorPlan
+                  tables={planTables}
+                  renderTable={(t, { round }) => {
+                    const o = byTable.get(t.name);
+                    const st = stateOf(o);
+                    const c = COLOURS[st];
+                    const mins = o ? Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 60_000)) : 0;
+                    return (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Table ${t.name}, ${TABLE_STATE_LABELS[st]}`}
+                        onPress={() => (o ? router.push({ pathname: '/restaurant/order', params: { id: o.id } }) : setStart({ kind: 'dine_in', table: t.name, guests: String(t.seats || ''), customer: '', phone: '', address: '' }))}
+                        onLongPress={() => o && setAct(o)}
+                        style={{ flex: 1, borderRadius: round ? 999 : 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.bg, borderWidth: st === 'free' ? 1 : 0, borderColor: th.border, boxShadow: '0 3px 10px rgba(41,52,110,0.08)' } as any}>
+                        <Txt style={{ fontWeight: '800', fontSize: 13, color: c.fg }} numberOfLines={1}>
+                          {t.name}
+                        </Txt>
+                        <Txt style={{ fontSize: 10, color: o ? c.fg : th.sub }} numberOfLines={1}>
+                          {o ? (mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`) : `${t.seats}`}
+                        </Txt>
+                      </Pressable>
+                    );
+                  }}
+                />
+              ) : (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {shown.map((t) => {
                   const o = byTable.get(t.name);
@@ -201,7 +312,8 @@ export default function RestaurantScreen() {
                   );
                 })}
               </View>
-              <Txt v="small">Long-press a busy table to move it or join it with another.</Txt>
+              )}
+              {!arrange && <Txt v="small">Long-press a busy table to move it or join it with another.</Txt>}
             </>
           )}
         </Section>

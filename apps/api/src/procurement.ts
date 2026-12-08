@@ -368,6 +368,8 @@ export const receiptSchema = z.object({
     .min(1, 'Add at least one item')
     .max(200),
   notes: text(2000),
+  /** freight, duty, loading: shared over the stock lines as part of their cost */
+  landedCost: z.number().int().min(0).max(1e13).default(0),
 });
 
 const RECEIPT_SELECT = `select g.*, s.name as supplier_name, coalesce(o.number, '') as order_number, coalesce(p.number, '') as purchase_number, b.currency, b.currency_precision
@@ -386,6 +388,7 @@ function mapReceipt(r: Row): GoodsReceipt {
     date: r.date,
     lines: json(r.lines, []),
     total: r.total,
+    landedCost: r.landed_cost ?? 0,
     notes: r.notes,
     purchaseId: r.purchase_id,
     purchaseNumber: r.purchase_number,
@@ -432,7 +435,8 @@ export function createReceipt(db: Db, auth: AuthContext, body: z.infer<typeof re
       'insert into goods_receipt (id, tenant_id, business_id, number, supplier_id, order_id, date, lines, total, notes, created_by, created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)',
       id, auth.tenantId, body.businessId, number, body.supplierId, body.orderId, body.date, JSON.stringify(lines), total, body.notes, auth.userId, now(),
     );
-    postIncoming(db, auth, 'receipt', id, number, body.date, lines);
+    db.run('update goods_receipt set landed_cost = ? where id = ?', body.landedCost, id);
+    postIncoming(db, auth, 'receipt', id, number, body.date, lines, body.landedCost);
     if (body.orderId) refreshOrder(db, auth.tenantId, body.orderId);
     db.audit(auth.tenantId, auth.userId, 'receipt.create', 'goods_receipt', id, { total });
     return getReceipt(db, auth.tenantId, id);
@@ -469,6 +473,7 @@ export function billReceipt(db: Db, auth: AuthContext, id: string, body: z.infer
       date: body.date ?? g.date,
       lines: g.lines.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice, batch: '', expiry: '' })),
       taxAmount: 0,
+      landedCost: g.landedCost ?? 0,
       custom: {},
     });
     db.run('update goods_receipt set purchase_id = ? where id = ?', p.id, g.id);

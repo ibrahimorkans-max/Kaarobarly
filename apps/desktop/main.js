@@ -1,6 +1,7 @@
 // Tijar for Windows: the same app as the phone, from a local copy of the web build,
 // with silent printing to installed Windows printers (receipt, label and A4).
-const { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, net, protocol, screen, session, shell } = require('electron');
+const netSocket = require('node:net');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
@@ -93,6 +94,52 @@ app.whenReady().then(() => {
     } finally {
       job.destroy();
     }
+  });
+
+  // kitchen and receipt printers on the shop network: raw ESC/POS over TCP (usually port 9100).
+  // Only addresses on the local network are allowed.
+  const LAN = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|[a-z0-9-]+(\.local)?)$/i;
+  ipcMain.handle('kb:net-print', async (_e, host, port, base64) => {
+    if (typeof host !== 'string' || !LAN.test(host)) throw new Error("Use the printer's address on the shop network, like 192.168.1.50.");
+    const p = Number(port) || 9100;
+    if (p < 1 || p > 65535) throw new Error('Port must be between 1 and 65535.');
+    if (typeof base64 !== 'string' || base64.length > 8_000_000) throw new Error('Nothing to print');
+    const bytes = Buffer.from(base64, 'base64');
+    await new Promise((resolve, reject) => {
+      const s = netSocket.createConnection({ host, port: p, timeout: 5000 }, () => s.end(bytes, () => resolve(true)));
+      s.on('timeout', () => (s.destroy(), reject(new Error(`No answer from the printer at ${host}:${p}.`))));
+      s.on('error', (err) => reject(new Error(`Could not reach the printer at ${host}:${p} (${err.code || err.message}).`)));
+    });
+    return true;
+  });
+
+  // USB scales (serial): the app asks for a port; the first one Windows lists is used
+  session.defaultSession.on('select-serial-port', (event, ports, _wc, callback) => {
+    event.preventDefault();
+    callback(ports[0]?.portId ?? '');
+  });
+  // Electron allows permission checks by default; serial must also be allowed here explicitly
+  session.defaultSession.setPermissionCheckHandler(() => true);
+  session.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'serial');
+
+  // the customer display: a second window, full screen on the second monitor when there is one
+  let display = null;
+  ipcMain.handle('kb:customer-display', async () => {
+    if (display && !display.isDestroyed()) {
+      display.focus();
+      return true;
+    }
+    const other = screen.getAllDisplays().find((d) => d.id !== screen.getPrimaryDisplay().id);
+    display = new BrowserWindow({
+      title: 'Customer display',
+      autoHideMenuBar: true,
+      backgroundColor: '#0C2433',
+      ...(other ? { x: other.bounds.x, y: other.bounds.y, fullscreen: true } : { width: 900, height: 600 }),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    display.loadURL('app://kaarobarly/pos/display');
+    display.on('closed', () => (display = null));
+    return true;
   });
 
   createWindow();

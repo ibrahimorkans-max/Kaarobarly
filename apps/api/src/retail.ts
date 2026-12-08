@@ -7,6 +7,7 @@ import {
   cleanPermissions,
   resolvePosLimits,
   type CustomRole,
+  type CustomerDisplay,
   type Permission,
   type PosEvent,
   type PosLimits,
@@ -165,3 +166,40 @@ export function logEvent(db: Db, auth: AuthContext, shiftId: string, body: z.inf
 export const listEvents = (db: Db, tenantId: string, shiftId: string): PosEvent[] => db.all('select * from pos_event where tenant_id = ? and shift_id = ? order by at', tenantId, shiftId).map(mapEvent);
 /** How many times this receipt was printed before (0 = first print). */
 export const reprints = (db: Db, tenantId: string, ref: string) => db.get("select count(*) as n from pos_event where tenant_id = ? and kind = 'reprint' and ref = ?", tenantId, ref)!.n as number;
+
+// ---------------------------------------------------------------- customer display
+
+export const displaySchema = z.object({
+  shop: z.string().max(120).default(''),
+  state: z.enum(['idle', 'cart', 'paid']),
+  lines: z.array(z.object({ name: z.string().max(200), qty: z.number().int().min(-1e12).max(1e12), unit: z.string().max(30).default(''), total: z.number().int().min(-1e13).max(1e13) })).max(100).default([]),
+  discount: z.number().int().min(0).max(1e13).default(0),
+  total: z.number().int().min(-1e13).max(1e13).default(0),
+  paid: z.number().int().min(0).max(1e13).default(0),
+  change: z.number().int().min(0).max(1e13).default(0),
+  currency: z.string().max(10).default(''),
+  precision: z.number().int().min(0).max(4).default(2),
+});
+
+/** The counter sends what is in the cart; a screen facing the customer (this or another device) shows it. */
+export function setDisplay(db: Db, auth: AuthContext, body: z.infer<typeof displaySchema>): CustomerDisplay {
+  const d: CustomerDisplay = { ...body, counterId: auth.userId, cashier: auth.name, at: now() };
+  setSetting(db, auth.tenantId, `display:${auth.userId}`, d);
+  return d;
+}
+
+/** Every counter that updated its display in the last 12 hours, latest first. */
+export function listDisplays(db: Db, tenantId: string): CustomerDisplay[] {
+  const since = new Date(Date.now() - 12 * 3_600_000).toISOString();
+  return db
+    .all("select value from tenant_setting where tenant_id = ? and key like 'display:%'", tenantId)
+    .map((r) => {
+      try {
+        return JSON.parse(r.value) as CustomerDisplay;
+      } catch {
+        return null;
+      }
+    })
+    .filter((d): d is CustomerDisplay => !!d && d.at >= since)
+    .sort((a, b) => b.at.localeCompare(a.at));
+}

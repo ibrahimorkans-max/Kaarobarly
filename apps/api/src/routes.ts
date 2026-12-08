@@ -185,6 +185,14 @@ export function registerRoutes(app: AppLike, db: Db) {
   // ------------------------------------------------------------ stock
 
   app.get('/stock', (req: Req, res: Res) => res.json(stock.stockSummary(db, T(req), String(req.query.q ?? '').trim())));
+  // how sold stock is costed; a change applies to sales from now on
+  app.get('/stock/costing', (req: Req, res: Res) => res.json({ method: stock.costingMethod(db, T(req)) }));
+  app.put('/stock/costing', need('stock.manage'), (req: Req, res: Res) => {
+    const { method } = z.object({ method: z.enum(stock.COSTING_METHODS) }).parse(req.body);
+    growth.setSetting(db, T(req), 'stock_costing', { method });
+    db.audit(T(req), req.auth.userId, 'stock.costing', 'tenant', T(req), { method });
+    res.json({ method });
+  });
   app.get('/stock/reorder', (req: Req, res: Res) => res.json(proc.reorderList(db, T(req))));
   app.get('/stock/reorder-slip', (req: Req, res: Res) => res.json(stockplus.reorderSlip(db, T(req))));
   app.post('/stock/reorder-slip/orders', need('purchases.manage'), (req: Req, res: Res) => res.status(201).json(stockplus.ordersFromSlip(db, req.auth, stockplus.slipOrdersSchema.parse(req.body))));
@@ -381,6 +389,9 @@ export function registerRoutes(app: AppLike, db: Db) {
 
   // ------------------------------------------------------------ point of sale
 
+  // the customer-facing screen: the counter posts its cart, a display device reads it
+  app.put('/pos/display', need('pos.sell'), (req: Req, res: Res) => res.json(retail.setDisplay(db, req.auth, retail.displaySchema.parse(req.body))));
+  app.get('/pos/display', need('pos.sell'), (req: Req, res: Res) => res.json(retail.listDisplays(db, T(req))));
   app.get('/pos/shift', need('pos.sell'), (req: Req, res: Res) => {
     const s = pos.myShift(db, req.auth);
     res.json({ shift: s, report: s ? pos.zReport(db, T(req), s.id) : null });
@@ -496,7 +507,9 @@ export function registerRoutes(app: AppLike, db: Db) {
 
   app.get('/attendance', (req: Req, res: Res) => res.json(people2.attendanceDay(db, T(req), String(req.query.date ?? '') || today())));
   app.get('/attendance/month', need('payroll.manage'), (req: Req, res: Res) => res.json(people2.attendanceMonth(db, T(req), people2.monthSchema.parse(String(req.query.month ?? today().slice(0, 7))))));
-  app.post('/attendance/check', (req: Req, res: Res) => res.json(people2.checkByCode(db, req.auth, z.object({ code: z.string().min(1).max(60) }).parse(req.body).code)));
+  app.post('/attendance/check', (req: Req, res: Res) => res.json(people2.checkByCode(db, req.auth, people2.checkSchema.parse(req.body))));
+  app.get('/attendance/rules', (req: Req, res: Res) => res.json(people2.checkRules(db, T(req))));
+  app.get('/attendance/:id/photos', need('payroll.manage'), (req: Req, res: Res) => res.json(people2.attendancePhotos(db, T(req), String(req.params.id))));
   app.post('/attendance/mark', need('payroll.manage'), (req: Req, res: Res) => res.json(people2.markAttendance(db, req.auth, people2.markSchema.parse(req.body))));
   app.get('/attendance/settings', need('payroll.manage'), (req: Req, res: Res) => res.json(people2.attendanceSettings(db, T(req))));
   app.put('/attendance/settings', need('payroll.manage'), (req: Req, res: Res) => res.json(people2.saveAttendanceSettings(db, req.auth, people2.attendanceSettingsSchema.parse(req.body))));

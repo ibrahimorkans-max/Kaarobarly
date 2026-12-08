@@ -217,8 +217,26 @@ export interface TableDef {
   name: string;
   area: string;
   seats: number;
+  /** place on the floor plan grid (column, row); -1 = not placed yet */
+  x?: number;
+  y?: number;
+  shape?: 'square' | 'round' | 'long';
 }
-export const tablesSchema = z.object({ tables: z.array(z.object({ name: z.string().trim().min(1).max(20), area: text(30), seats: z.number().int().min(0).max(50).default(4) })).max(200) });
+export const tablesSchema = z.object({
+  tables: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(20),
+        area: text(30),
+        seats: z.number().int().min(0).max(50).default(4),
+        x: z.number().int().min(-1).max(23).default(-1),
+        y: z.number().int().min(-1).max(39).default(-1),
+        shape: z.enum(['square', 'round', 'long']).default('square'),
+      }),
+    )
+    .max(200)
+    .refine((t) => new Set(t.map((x) => x.name.toUpperCase())).size === t.length, 'Two tables have the same name.'),
+});
 export const getTables = (db: Db, tenantId: string): TableDef[] => getSetting(db, tenantId, 'tables', { tables: [] as TableDef[] }).tables;
 
 const orderLineSchema = z.object({

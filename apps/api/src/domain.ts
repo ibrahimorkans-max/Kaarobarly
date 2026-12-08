@@ -132,6 +132,7 @@ export const serviceSchema = z.object({
   variantLabel: text(100),
   packs: z.array(z.object({ unit: z.string().trim().min(1).max(30), qty: z.number().int().min(1).max(1e12), price: money.default(0) })).max(10).default([]),
   listPrices: z.object({ wholesale: money.optional(), member: money.optional() }).default({}),
+  branchPrices: z.record(z.string().min(1).max(64), money).refine((r) => Object.keys(r).length <= 100, 'Too many branch prices').default({}),
   tiers: z.array(z.object({ minQty: z.number().int().min(1).max(1e12), price: money })).max(10).default([]),
   salePrice: money.default(0),
   saleFrom: z.union([isoDate, z.literal('')]).default(''),
@@ -343,6 +344,13 @@ export function mapService(r: Row): Service {
     listPrices: (() => {
       try {
         return JSON.parse(r.list_prices ?? '{}');
+      } catch {
+        return {};
+      }
+    })(),
+    branchPrices: (() => {
+      try {
+        return JSON.parse(r.branch_prices ?? '{}');
       } catch {
         return {};
       }

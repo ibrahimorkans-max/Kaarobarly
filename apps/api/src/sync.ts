@@ -65,7 +65,7 @@ export const SYNC_TABLES = [
 type SyncTable = (typeof SYNC_TABLES)[number];
 
 /** Large columns left out of the snapshot; phones fetch them when online. */
-const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'] };
+const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'], attendance: ['photo_in', 'photo_out'] };
 
 export interface Snapshot {
   seq: number;

@@ -1,12 +1,12 @@
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Switch, View } from 'react-native';
-import { Btn, Card, Chips, Notice, Row, Screen, Section, Select, Txt } from '@/components/ui';
+import { Btn, Card, Chips, Field, Notice, Row, Screen, Section, Select, Txt } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useToast } from '@/lib/app-context';
 import { labelsTspl, labelsZpl, testEscPos } from '@/lib/escpos';
 import { SAMPLE_LABEL_ITEM } from '@/lib/labels';
-import { bluetoothAvailable, desktop, getPrinters, pairedPrinters, savePrinters, sendBytes, type PrinterSettings } from '@/lib/printer';
+import { bluetoothAvailable, desktop, getPrinters, netPrintAvailable, pairedPrinters, savePrinters, sendBytes, sendTcp, type NetPrinter, type PrinterSettings } from '@/lib/printer';
 import { BUILT_IN_LABELS, type BusinessProfile } from '@/lib/shared';
 import type { PairedPrinter } from '../../modules/kb-printer';
 
@@ -21,6 +21,9 @@ export default function PrintersScreen() {
   const [winPrinters, setWinPrinters] = useState<{ name: string; isDefault: boolean }[]>([]);
   const [busy, setBusy] = useState('');
   const bt = bluetoothAvailable();
+  const lan = netPrintAvailable();
+  // a network printer being added or changed (index -1 = new)
+  const [net, setNet] = useState<{ i: number; name: string; host: string; port: string; widthMm: 58 | 80; sections: string } | null>(null);
 
   useEffect(() => {
     void getPrinters().then(setS);
@@ -35,6 +38,30 @@ export default function PrintersScreen() {
     setBusy('scan');
     try {
       setPaired(await pairedPrinters());
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  }
+  function saveNet() {
+    if (!s || !net) return;
+    const host = net.host.trim();
+    if (!/^[a-z0-9.-]{3,}$/i.test(host)) return toast('Enter the printer address, like 192.168.1.50', 'error');
+    const port = Math.round(Number(net.port) || 9100);
+    if (port < 1 || port > 65535) return toast('Port must be between 1 and 65535', 'error');
+    const p: NetPrinter = { name: net.name.trim() || host, host, port, widthMm: net.widthMm, sections: net.sections.split(',').map((x) => x.trim()).filter(Boolean) };
+    const list = [...(s.kitchenNet ?? [])];
+    if (net.i >= 0) list[net.i] = p;
+    else list.push(p);
+    update({ ...s, kitchenNet: list });
+    setNet(null);
+  }
+  async function testNet(p: NetPrinter) {
+    setBusy(p.host);
+    try {
+      await sendTcp(p.host, p.port, testEscPos(p.widthMm));
+      toast('Sent to the printer');
     } catch (e: any) {
       toast(e.message, 'error');
     } finally {
@@ -145,6 +172,43 @@ export default function PrintersScreen() {
             )}
           </Section>
         </>
+      )}
+
+      {s && (
+        <Section title="Network kitchen printers">
+          <Txt v="small">Printers on the shop Wi-Fi or cable (port 9100). Give each the kitchen sections it prints, like Grill or Drinks; leave sections empty for one that prints everything else.</Txt>
+          {!lan && <Notice kind="info">Network printers print from the Android app or the Tijar Windows app.</Notice>}
+          {(s.kitchenNet ?? []).map((p, i) => (
+            <Card key={`${p.host}:${i}`} style={{ gap: 6 }}>
+              <Txt style={{ fontWeight: '700' }}>{p.name}</Txt>
+              <Txt v="small">
+                {p.host}:{p.port} · {p.widthMm} mm · {p.sections.length ? p.sections.join(', ') : 'every section'}
+              </Txt>
+              <Row gap={8}>
+                <Btn style={{ flex: 1 }} small kind="secondary" title="Test print" onPress={() => testNet(p)} loading={busy === p.host} disabled={!lan} />
+                <Btn style={{ flex: 1 }} small kind="ghost" title="Change" onPress={() => setNet({ i, name: p.name, host: p.host, port: String(p.port), widthMm: p.widthMm, sections: p.sections.join(', ') })} />
+                <Btn style={{ flex: 1 }} small kind="ghost" title="Remove" onPress={() => update({ ...s, kitchenNet: (s.kitchenNet ?? []).filter((_, j) => j !== i) })} />
+              </Row>
+            </Card>
+          ))}
+          {net ? (
+            <Card style={{ gap: 8 }}>
+              <Field label="Name" value={net.name} onChangeText={(v) => setNet({ ...net, name: v })} placeholder="Grill printer" />
+              <Row gap={10}>
+                <Field style={{ flex: 2 }} label="Address" value={net.host} onChangeText={(v) => setNet({ ...net, host: v.trim() })} placeholder="192.168.1.50" autoCapitalize="none" keyboardType="numbers-and-punctuation" />
+                <Field style={{ flex: 1 }} label="Port" value={net.port} onChangeText={(v) => setNet({ ...net, port: v.replace(/[^0-9]/g, '') })} keyboardType="number-pad" />
+              </Row>
+              <Chips value={String(net.widthMm)} onChange={(v) => setNet({ ...net, widthMm: Number(v) as 58 | 80 })} options={[{ value: '80', label: '80 mm' }, { value: '58', label: '58 mm' }]} />
+              <Field label="Kitchen sections (comma between)" value={net.sections} onChangeText={(v) => setNet({ ...net, sections: v })} placeholder="Grill, Tandoor" hint="Empty = every section without its own printer" />
+              <Row gap={8}>
+                <Btn style={{ flex: 1 }} kind="ghost" title="Cancel" onPress={() => setNet(null)} />
+                <Btn style={{ flex: 1 }} title="Save printer" onPress={saveNet} />
+              </Row>
+            </Card>
+          ) : (
+            <Btn kind="secondary" icon="add" title="Add a network printer" onPress={() => setNet({ i: -1, name: '', host: '', port: '9100', widthMm: 80, sections: '' })} />
+          )}
+        </Section>
       )}
 
       {s && desktop && (

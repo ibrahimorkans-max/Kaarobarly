@@ -20,6 +20,10 @@ export interface AttendanceSettings {
   code: string;
   /** after this time a check-in is late */
   startTime: string;
+  /** a selfie is taken with every check-in and check-out */
+  selfie?: boolean;
+  /** the shop's spot: staff must be within radius metres to check in or out */
+  geo?: { lat: number; lng: number; radius: number } | null;
 }
 
 export function attendanceSettings(db: Db, tenantId: string): AttendanceSettings {
@@ -31,14 +35,61 @@ export function attendanceSettings(db: Db, tenantId: string): AttendanceSettings
   return s;
 }
 
-export const attendanceSettingsSchema = z.object({ startTime: z.string().regex(/^\d{2}:\d{2}$/), newCode: z.boolean().default(false) });
+export const attendanceSettingsSchema = z.object({
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  newCode: z.boolean().default(false),
+  selfie: z.boolean().optional(),
+  geo: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radius: z.number().int().min(20).max(5000) }).nullable().optional(),
+});
 export function saveAttendanceSettings(db: Db, auth: AuthContext, body: z.infer<typeof attendanceSettingsSchema>) {
   const cur = attendanceSettings(db, auth.tenantId);
-  setSetting(db, auth.tenantId, 'attendance', { startTime: body.startTime, code: body.newCode ? `KBA-${uid().replace(/[^a-z0-9]/gi, '').slice(-10).toUpperCase()}` : cur.code });
+  setSetting(db, auth.tenantId, 'attendance', {
+    startTime: body.startTime,
+    code: body.newCode ? `KBA-${uid().replace(/[^a-z0-9]/gi, '').slice(-10).toUpperCase()}` : cur.code,
+    selfie: body.selfie ?? !!cur.selfie,
+    geo: body.geo === undefined ? (cur.geo ?? null) : body.geo,
+  });
   return attendanceSettings(db, auth.tenantId);
 }
 
-const mapAtt = (r: Row) => ({ id: r.id, employeeId: r.employee_id, employeeName: r.employee_name, date: r.date, status: r.status, checkIn: r.check_in, checkOut: r.check_out, method: r.method, late: !!r.late, note: r.note });
+const mapAtt = (r: Row) => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee_name, date: r.date, status: r.status, checkIn: r.check_in, checkOut: r.check_out, method: r.method, late: !!r.late, note: r.note,
+  hasPhoto: !!(r.photo_in || r.photo_out),
+  /** metres from the shop at check-in / check-out; null when not checked */
+  distIn: r.dist_in ?? null,
+  distOut: r.dist_out ?? null,
+});
+
+/** What a check-in needs (staff see this; the shop's position stays with the manager). */
+export function checkRules(db: Db, tenantId: string) {
+  const s = attendanceSettings(db, tenantId);
+  return { selfie: !!s.selfie, location: !!s.geo };
+}
+
+/** Metres between two points (haversine). */
+export function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6_371_000;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+export const checkSchema = z.object({
+  code: z.string().min(1).max(60),
+  /** a small JPEG from the front camera */
+  photo: z.string().max(400_000).regex(/^data:image\/(jpeg|jpg|png|webp);base64,/, 'The selfie is not a picture.').optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  /** the phone's own accuracy estimate, metres */
+  accuracy: z.number().min(0).max(100_000).optional(),
+});
+
+/** Both photos of a day's attendance, for the manager. */
+export function attendancePhotos(db: Db, tenantId: string, id: string) {
+  const r = db.get('select photo_in, photo_out from attendance where id = ? and tenant_id = ?', id, tenantId);
+  if (!r) throw new HttpError(404, 'Attendance not found.');
+  return { in: r.photo_in ?? '', out: r.photo_out ?? '' };
+}
 
 /** Everyone's attendance for a day, including employees with nothing recorded yet. */
 export function attendanceDay(db: Db, tenantId: string, date: string) {
@@ -49,19 +100,28 @@ export function attendanceDay(db: Db, tenantId: string, date: string) {
 }
 
 /** Scan the counter's QR: the first scan of the day checks in, the next checks out. */
-export function checkByCode(db: Db, auth: AuthContext, code: string) {
+export function checkByCode(db: Db, auth: AuthContext, body: z.infer<typeof checkSchema>) {
   const s = attendanceSettings(db, auth.tenantId);
-  if (code.trim() !== s.code) throw new HttpError(422, 'This is not your shop’s attendance code.');
+  if (body.code.trim() !== s.code) throw new HttpError(422, 'This is not your shop’s attendance code.');
+  if (s.selfie && !body.photo) throw new HttpError(422, 'Take a selfie to check in.', { needs: 'selfie' });
+  let dist: number | null = null;
+  if (s.geo) {
+    if (body.lat === undefined || body.lng === undefined) throw new HttpError(422, 'Turn on location to check in.', { needs: 'location' });
+    dist = metresBetween(s.geo, { lat: body.lat, lng: body.lng });
+    // allow for the phone's own error, up to 100 m
+    if (dist - Math.min(body.accuracy ?? 0, 100) > s.geo.radius) throw new HttpError(422, `You are about ${dist} m from the shop. Check in when you are there.`);
+  }
+  const photo = body.photo ?? '';
   const e = db.get("select * from employee where tenant_id = ? and user_id = ? and status = 'active'", auth.tenantId, auth.userId);
   if (!e) throw new HttpError(422, 'Your login is not linked to an employee. Ask the owner to link it in People.');
   const t = today();
   const time = hhmm();
   const rec = db.get('select * from attendance where tenant_id = ? and employee_id = ? and date = ?', auth.tenantId, e.id, t);
   if (!rec) {
-    db.run("insert into attendance (id, tenant_id, employee_id, date, status, check_in, check_out, method, late, note, created_at) values (?,?,?,?,'present',?,'','qr',?,'',?)", uid(), auth.tenantId, e.id, t, time, time > s.startTime ? 1 : 0, now());
+    db.run("insert into attendance (id, tenant_id, employee_id, date, status, check_in, check_out, method, late, note, created_at, photo_in, dist_in) values (?,?,?,?,'present',?,'','qr',?,'',?,?,?)", uid(), auth.tenantId, e.id, t, time, time > s.startTime ? 1 : 0, now(), photo, dist);
     return { action: 'in' as const, time, late: time > s.startTime, name: e.name };
   }
-  db.run("update attendance set check_out = ?, status = case when status = 'absent' then 'present' else status end where id = ?", time, rec.id);
+  db.run("update attendance set check_out = ?, photo_out = ?, dist_out = ?, status = case when status = 'absent' then 'present' else status end where id = ?", time, photo, dist, rec.id);
   return { action: 'out' as const, time, late: false, name: e.name };
 }
 

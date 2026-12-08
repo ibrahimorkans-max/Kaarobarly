@@ -26,6 +26,7 @@ export interface PriceTier {
 export interface PricedItem {
   defaultPrice: number;
   listPrices?: Partial<Record<PriceList, number>>;
+  branchPrices?: Record<string, number>;
   tiers?: PriceTier[];
   salePrice?: number;
   saleFrom?: string;
@@ -33,9 +34,11 @@ export interface PricedItem {
 }
 
 /** The price of one unit for this customer's list, this quantity and this day; the lowest that applies wins. */
-export function unitPriceFor(item: PricedItem, opts: { list?: PriceList | ''; qty?: number; date?: string } = {}): number {
+export function unitPriceFor(item: PricedItem, opts: { list?: PriceList | ''; qty?: number; date?: string; branch?: string } = {}): number {
   const list = opts.list && opts.list !== 'retail' ? opts.list : null;
-  let price = list && item.listPrices?.[list] ? item.listPrices[list]! : item.defaultPrice;
+  // a branch may sell at its own shelf price; customer lists, sales and tiers still apply on top
+  const shelf = (opts.branch && item.branchPrices?.[opts.branch]) || item.defaultPrice;
+  let price = list && item.listPrices?.[list] ? item.listPrices[list]! : shelf;
   const day = opts.date ?? new Date().toISOString().slice(0, 10);
   if (item.salePrice && (!item.saleFrom || item.saleFrom <= day) && (!item.saleTo || day <= item.saleTo)) price = Math.min(price, item.salePrice);
   const qty = opts.qty ?? 1000;
@@ -137,3 +140,22 @@ export interface PosEvent {
 
 /** Notes and coins for counting the drawer, Pakistani rupees. */
 export const PKR_DENOMINATIONS = [5000, 1000, 500, 100, 50, 20, 10, 5, 2, 1] as const;
+
+// ---------------------------------------------------------------- customer display
+
+/** What the customer-facing screen shows for one counter. Amounts in minor units, qty in thousandths. */
+export interface CustomerDisplay {
+  /** the cashier's user id; one display per counter login */
+  counterId: string;
+  cashier: string;
+  shop: string;
+  state: 'idle' | 'cart' | 'paid';
+  lines: { name: string; qty: number; unit: string; total: number }[];
+  discount: number;
+  total: number;
+  paid: number;
+  change: number;
+  currency: string;
+  precision: number;
+  at: string;
+}

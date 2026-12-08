@@ -6,7 +6,7 @@ import { BarcodeScanner } from '@/components/scanner';
 import { Badge, Btn, Card, Chips, DateField, Empty, Field, IconBtn, Loader, Row, Screen, SearchBar, Select, Sheet, Txt, fm } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth, useToast } from '@/lib/app-context';
-import { moneyToInput, parseMoney, parsePercent, parseQty, percentToString, qtyToString, type CustomValues, type Service, type Supplier } from '@/lib/shared';
+import { moneyToInput, parseMoney, parsePercent, parseQty, percentToString, qtyToString, type BusinessProfile, type CustomValues, type Service, type Supplier } from '@/lib/shared';
 import { lower, useWorkspace } from '@/lib/workspace';
 import { pickImage } from '@/lib/image';
 import { useAiStatus } from '@/lib/ai-status';
@@ -41,6 +41,8 @@ interface Form {
   recipe: { itemId: string; name: string; qty: string }[];
   wholesale: string;
   member: string;
+  /** shelf price per branch (business id → typed amount; empty = normal price) */
+  branch: Record<string, string>;
   /** "Carton, 12, 1500" per line: name, how many, pack price */
   packs: string;
   /** "12, 95" per line: from this qty, this price each */
@@ -57,7 +59,7 @@ interface Form {
   availFrom: string;
   availTo: string;
 }
-const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [], wholesale: '', member: '', packs: '', tiers: '', salePrice: '', saleFrom: '', saleTo: '', favourite: false, warranty: '', serial: false, upsell: [], parentId: null, variantLabel: '', availFrom: '', availTo: '' };
+const blank: Form = { name: '', category: '', description: '', price: '', unit: '', tax: '', discount: '', status: 'active', itemType: '', custom: {}, trackStock: false, sku: '', barcode: '', cost: '', reorder: '', nameUr: '', mrp: '', max: '', pack: '', supplierId: null, batches: false, warnDays: '', mods: '', section: '', recipe: [], wholesale: '', member: '', branch: {}, packs: '', tiers: '', salePrice: '', saleFrom: '', saleTo: '', favourite: false, warranty: '', serial: false, upsell: [], parentId: null, variantLabel: '', availFrom: '', availTo: '' };
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const num = (s: string) => s.replace(/,/g, '').trim();
 const EXAMPLES = ['Software Development', 'Consultancy', 'Laboratory Testing', 'Weighbridge Services', 'Transportation', 'Installation', 'Maintenance', 'Technical Support'];
@@ -75,6 +77,7 @@ export default function Services() {
   const [scan, setScan] = useState(false);
   const [kind, setKind] = useState('');
   const suppliers = useApi<Supplier[]>(on('purchases') ? '/suppliers' : null);
+  const branches = useApi<BusinessProfile[]>('/businesses');
   const aiOn = !!useAiStatus()?.available;
   async function addSamples() {
     try {
@@ -159,6 +162,7 @@ export default function Services() {
       recipe: (s.recipe ?? []).map((r) => ({ itemId: r.itemId, name: r.name, qty: qtyToString(r.qty) })),
       wholesale: s.listPrices?.wholesale ? moneyToInput(s.listPrices.wholesale) : '',
       member: s.listPrices?.member ? moneyToInput(s.listPrices.member) : '',
+      branch: Object.fromEntries(Object.entries(s.branchPrices ?? {}).map(([k, v]) => [k, v ? moneyToInput(v) : ''])),
       packs: (s.packs ?? []).map((p) => `${p.unit}, ${qtyToString(p.qty)}${p.price ? `, ${moneyToInput(p.price)}` : ''}`).join('\n'),
       tiers: (s.tiers ?? []).map((t) => `${qtyToString(t.minQty)}, ${moneyToInput(t.price)}`).join('\n'),
       salePrice: s.salePrice ? moneyToInput(s.salePrice) : '',
@@ -222,10 +226,11 @@ export default function Services() {
         return { minQty: q, price: money(price, 'Quantity price') };
       });
       const listPrices = { ...(form.wholesale.trim() ? { wholesale: money(form.wholesale, 'Wholesale price') } : {}), ...(form.member.trim() ? { member: money(form.member, 'Member price') } : {}) };
+      const branchPrices = Object.fromEntries(Object.entries(form.branch).filter(([, v]) => v.trim()).map(([k, v]) => [k, money(v, 'Branch price')]));
       for (const t of [form.availFrom, form.availTo]) if (t.trim() && !TIME.test(t.trim())) throw new Error('Menu hours: write times like 07:00 or 23:30');
       const selling = {
         availFrom: form.availFrom.trim(),
-        availTo: form.availTo.trim(), listPrices, packs, tiers, salePrice: money(form.salePrice, 'Sale price'), saleFrom: form.salePrice.trim() ? form.saleFrom : '', saleTo: form.salePrice.trim() ? form.saleTo : '', favourite: form.favourite, warrantyMonths: Math.max(0, Math.min(240, Math.floor(Number(form.warranty) || 0))), trackSerial: form.serial, upsell: form.upsell, parentId: form.parentId, variantLabel: form.variantLabel.trim() };
+        availTo: form.availTo.trim(), listPrices, branchPrices, packs, tiers, salePrice: money(form.salePrice, 'Sale price'), saleFrom: form.salePrice.trim() ? form.saleFrom : '', saleTo: form.salePrice.trim() ? form.saleTo : '', favourite: form.favourite, warrantyMonths: Math.max(0, Math.min(240, Math.floor(Number(form.warranty) || 0))), trackSerial: form.serial, upsell: form.upsell, parentId: form.parentId, variantLabel: form.variantLabel.trim() };
       const body = { modifiers, kitchenSection: form.section.trim(), recipe, maxLevel, packSize, preferredSupplierId: form.supplierId, trackBatches: form.batches, expiryWarnDays, nameUr: form.nameUr.trim(), mrp, trackStock: form.trackStock, sku: form.sku.trim(), barcode: form.barcode.trim(), costPrice, reorderLevel, name: form.name.trim(), category: form.category.trim(), description: form.description.trim(), defaultPrice: price, unit: form.unit.trim(), taxRateBp: tax, defaultDiscountBp: discount, status: form.status, itemType: form.itemType, custom: form.custom, ...selling };
       await api(form.id ? `/services/${form.id}` : '/services', { method: form.id ? 'PUT' : 'POST', body });
       toast(form.id ? `${t('item')} updated` : `${t('item')} added`);
@@ -362,6 +367,16 @@ export default function Services() {
           <Field style={{ flex: 1 }} label="Wholesale price" money placeholder="Same as retail" value={form?.wholesale ?? ''} onChangeText={(v) => set({ wholesale: v })} />
           <Field style={{ flex: 1 }} label="Member price" money placeholder="Same as retail" value={form?.member ?? ''} onChangeText={(v) => set({ member: v })} />
         </Row>
+        {(branches.data?.length ?? 0) > 1 && (
+          <>
+            <Txt v="small">Price in each branch (leave empty for the normal price)</Txt>
+            <Row gap={10} style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              {branches.data!.map((b) => (
+                <Field key={b.id} style={{ flexGrow: 1, flexBasis: 150 }} label={b.tradingName || b.legalName} money placeholder={form?.price || 'Normal price'} value={form?.branch[b.id] ?? ''} onChangeText={(v) => set({ branch: { ...(form?.branch ?? {}), [b.id]: v } })} />
+              ))}
+            </Row>
+          </>
+        )}
         <Field label="Packs sold as one (name, how many, price)" value={form?.packs ?? ''} onChangeText={(v) => set({ packs: v })} multiline placeholder={'Carton, 12, 1500\nDozen, 12'} hint="The counter offers each pack; stock goes out in single units." />
         <Field label="Quantity prices (from how many, price each)" value={form?.tiers ?? ''} onChangeText={(v) => set({ tiers: v })} multiline placeholder={'12, 95\n50, 90'} />
         <Field label="Sale price (optional)" money placeholder="0" value={form?.salePrice ?? ''} onChangeText={(v) => set({ salePrice: v })} />

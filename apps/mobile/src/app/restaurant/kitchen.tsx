@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Switch, View, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Switch, View, useWindowDimensions } from 'react-native';
 import { Btn, Card, Chips, Empty, Loader, Row, Screen, SearchBar, Sheet, Txt, todayStr } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useTheme, useToast } from '@/lib/app-context';
@@ -21,6 +21,9 @@ export default function KitchenScreen() {
   const [now, setNow] = useState(Date.now());
   const [eightySix, setEightySix] = useState(false);
   const [q, setQ] = useState('');
+  // bump bar / keyboard: the highlighted ticket
+  const [cursor, setCursor] = useState(0);
+  const keys = Platform.OS === 'web';
   // a kitchen screen stays open: refresh every 10 seconds
   useEffect(() => {
     const t = setInterval(() => {
@@ -51,6 +54,28 @@ export default function KitchenScreen() {
       toast(e.message, 'error');
     }
   }
+  // the next step for a ticket: cooked → ready, ready or cancel → off the screen
+  const bump = (k: Kot) => move(k, k.cancel || k.status !== 'new' ? 'served' : 'ready');
+  // bump bars are keyboards: 1–9 bump that ticket, arrows move, Enter bumps, R recalls
+  const live = useRef({ shown, cursor, bump, recall });
+  live.current = { shown, cursor, bump, recall };
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      const { shown: list, cursor: c, bump: b, recall: r } = live.current;
+      const n = Number(e.key);
+      if (n >= 1 && n <= 9 && list[n - 1]) (e.preventDefault(), setCursor(n - 1), void b(list[n - 1]));
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') (e.preventDefault(), setCursor(Math.min(c + 1, list.length - 1)));
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') (e.preventDefault(), setCursor(Math.max(c - 1, 0)));
+      else if ((e.key === 'Enter' || e.key === ' ') && list[c]) (e.preventDefault(), void b(list[c]));
+      else if (e.key === 'r' || e.key === 'R' || e.key === 'Backspace') (e.preventDefault(), void r());
+      else if (e.key === 'Home') setCursor(0);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keys]);
   async function toggle86(s: Service, on: boolean) {
     items.setData((items.data ?? []).map((x) => (x.id === s.id ? { ...x, soldOutOn: on ? today : '' } : x)));
     await api(`/services/${s.id}/sold-out`, { method: 'PUT', body: { on, date: today } }).catch((e) => toast(e.message, 'error'));
@@ -70,14 +95,14 @@ export default function KitchenScreen() {
           <Empty icon="flame-outline" title="No tickets" hint="Orders sent to the kitchen show here." />
         ) : (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            {shown.map((k) => {
+            {shown.map((k, idx) => {
               const mins = Math.max(0, Math.round((now - Date.parse(k.createdAt)) / 60_000));
               const tone = k.cancel ? th.danger : k.status === 'ready' ? th.success : mins >= RED_MIN ? th.danger : mins >= AMBER_MIN ? th.warn : 'transparent';
               return (
-                <Card key={k.id} style={{ width: `${100 / cols - 2}%` as any, flexGrow: 1, gap: 6, borderWidth: 3, borderColor: tone, ...(k.cancel ? { backgroundColor: th.dangerSoft ?? th.card } : {}) }}>
+                <Card key={k.id} style={{ width: `${100 / cols - 2}%` as any, flexGrow: 1, gap: 6, borderWidth: 3, borderColor: keys && idx === cursor ? th.primary : tone, ...(keys && idx === cursor ? { boxShadow: `0 0 0 3px ${th.primarySoft}` } : {}), ...(k.cancel ? { backgroundColor: th.dangerSoft ?? th.card } : {}) }}>
                   {k.cancel && <Txt style={{ fontWeight: '900', fontSize: 18, color: th.danger }}>CANCEL · stop making</Txt>}
                   <Row style={{ justifyContent: 'space-between' }}>
-                    <Txt style={{ fontWeight: '900', fontSize: 18 }}>{k.kind === 'dine_in' ? `Table ${k.table}` : `${ORDER_KIND_LABELS[k.kind]} · #${k.token}`}</Txt>
+                    <Txt style={{ fontWeight: '900', fontSize: 18 }}>{keys && idx < 9 ? `${idx + 1} · ` : ''}{k.kind === 'dine_in' ? `Table ${k.table}` : `${ORDER_KIND_LABELS[k.kind]} · #${k.token}`}</Txt>
                     {!k.cancel && (
                       <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: tone === 'transparent' ? th.primarySoft : tone }}>
                         <Txt v="small" color={tone === 'transparent' ? th.primary : '#fff'} style={{ fontWeight: '800' }}>
@@ -113,6 +138,7 @@ export default function KitchenScreen() {
       </Loader>
       <Txt v="small">
         Amber after {AMBER_MIN} minutes, red after {RED_MIN}. Recall brings back the ticket bumped last.
+        {keys ? ' Bump bar or keyboard: 1–9 bump that ticket, arrows move, Enter bumps, R recalls.' : ''}
       </Txt>
       <Sheet visible={eightySix} title="Sold out today (86)" onClose={() => setEightySix(false)}>
         <Txt v="small">Switch a dish off when it runs out. Every till and the table QR menu stop selling it; it comes back by itself tomorrow.</Txt>

@@ -200,7 +200,17 @@ Priority from the spec: M = MVP, S = phase 2, C = phase 3.
 - Feedback: optional QR on receipts opens a 1–5 star page; ratings and comments in the app.
 - Busy-hours heatmap (weekday × hour); daily/weekly sales summary by email at a chosen time (needs server email set up).
 - Branches: the product list is shared by all branches (central catalogue); stock is counted per branch from each sale/purchase, with transfers between branches.
-- Not done: bulk SMS (needs an SMS account); per-branch prices.
+- Not done: bulk SMS (needs an SMS account). Per-branch prices came in Batch 5.
+
+**Batch 5** — the smaller open items. ✅ done
+- Per-branch prices: a product can have its own shelf price in each branch; the counter uses the price of the shift's branch (customer lists, sale prices and quantity tiers still apply).
+- Stock costing: latest price (as before), average cost, or first in, first out; chosen on the Stock screen, used for each sale's cost and the stock value from then on.
+- Landed cost: freight, duty and loading on a purchase bill or goods received are shared over the stock lines by value and added to their cost (not to the supplier bill).
+- Restaurant floor plan: tables placed on a grid per area (square, round, or long over two spots), arranged by tap-to-pick, tap-to-place; the card view stays.
+- Attendance: optional selfie (front camera, small photo) and "must be at the shop" check (saved spot and allowed distance) at every check-in and check-out; managers see the photos and distance.
+- Hardware: network kitchen printers (port 9100) per kitchen section from the Android and Windows apps; USB scales on the web counter and Windows app (Web Serial, scale button on cart lines); customer display (second window on the Windows app's second monitor, a browser window, or another signed-in device); bump bar / keyboard keys on the kitchen screen (1–9, arrows, Enter, R).
+- Needs a new APK: expo-location and expo-image-manipulator were added, and the Bluetooth printer module gained network printing.
+- Known limits: a USB scale cannot be read by the Android app (shop-scale barcodes still work); bump bars work on the web and Windows kitchen screen, not on Android.
 
 **Needs outside access first** — FBR and provincial e-invoicing, aggregators, card terminals,
 payment gateways, SMS gateway.

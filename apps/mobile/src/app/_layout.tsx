@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -18,6 +18,8 @@ function Navigation() {
   const { user, ready } = useAuth();
   const t = useTheme();
   const wide = useWide();
+  // the customer display faces the customer: no menu beside it
+  const bare = usePathname() === '/pos/display';
   usePush(!!user);
   if (!ready) {
     return (
@@ -33,7 +35,7 @@ function Navigation() {
       {!user && <SyncBanner />}
       <NavTracker />
       <View style={{ flex: 1, flexDirection: 'row' }}>
-      {wide && !!user && <Sidebar />}
+      {wide && !!user && !bare && <Sidebar />}
       <View style={{ flex: 1 }}>
       <Stack
         screenOptions={{
@@ -134,6 +136,7 @@ function Navigation() {
           <Stack.Screen name="growth" options={{ title: 'Customers & growth' }} />
           <Stack.Screen name="branches" options={{ title: 'Branches' }} />
           <Stack.Screen name="pos/rules" options={{ title: 'Counter rules' }} />
+          <Stack.Screen name="pos/display" options={{ title: 'Customer display', headerShown: false }} />
           <Stack.Screen name="employees" options={{ title: 'Employees' }} />
           <Stack.Screen name="payroll/index" options={{ title: 'Payroll' }} />
           <Stack.Screen name="payroll/[id]" options={{ title: 'Payroll' }} />
