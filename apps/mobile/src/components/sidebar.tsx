@@ -30,6 +30,7 @@ function groups(t: (k: TermKey) => string): Group[] {
         { icon: 'document-outline', title: t('quotations'), href: '/quotations', mod: 'quotations' },
         { icon: 'briefcase-outline', title: 'Proposals', href: '/proposals', mod: 'quotations' },
         { icon: 'people-outline', title: t('clients'), href: '/clients' },
+        { icon: 'megaphone-outline', title: 'Growth', href: '/growth' },
         { icon: 'cash-outline', title: 'Payments', href: '/payments', mod: 'payments' },
         { icon: 'alarm-outline', title: 'Collections', href: '/collections' },
         { icon: 'repeat-outline', title: 'Recurring', href: '/recurring', mod: 'recurring' },
@@ -44,6 +45,7 @@ function groups(t: (k: TermKey) => string): Group[] {
         { icon: 'cart-outline', title: 'Buying', href: '/buying', mod: 'purchases' },
         { icon: 'storefront-outline', title: t('suppliers'), href: '/suppliers', mod: 'purchases' },
         { icon: 'cube-outline', title: 'Stock', href: '/stock', mod: 'inventory' },
+        { icon: 'git-network-outline', title: 'Branches', href: '/branches', mod: 'inventory' },
       ],
     },
     {

@@ -187,11 +187,20 @@ Priority from the spec: M = MVP, S = phase 2, C = phase 3.
 - Custom roles: named permission sets with their own counter limits, assigned in Team.
 - Known: a pack price that does not divide evenly loses a few paisa on the bill (e.g. Rs 3,400 for 12 bills as Rs 3,399.96).
 
-**Batch 3** — restaurant: floor plan with colour states, move/merge tables, covers, token numbers,
-KDS bump and timers, cancel KOT, menus by time, 86 sync, riders and delivery charges, table QR ordering.
+**Batch 3** — restaurant. ✅ done
+- Floor plan in colour (free, seated, in the kitchen, food ready, bill asked) with time seated and guests (covers); move a table or merge two.
+- Daily token numbers on takeaway/delivery orders and tickets; cancel tickets to the kitchen (a waiter needs a manager's PIN once the kitchen has the dish).
+- Kitchen screen: amber/red timers, bump, recall last, sold-out (86) list that every till and the QR menu follow and that clears itself next day.
+- Menu hours per dish (breakfast, dinner past midnight); rider list, delivery charge on counter orders, riders-today summary.
+- Table QR ordering: guests order from their table; the order waits as "Not sent" until a waiter sends it. Printable QR sheet.
 
-**Batch 4** — customers and growth: birthdays and tags, stamp cards, segments and campaigns, feedback,
-scheduled reports, heatmaps, branch transfers and central catalog.
+**Batch 4** — customers and growth. ✅ done
+- Customer birthdays and tags (search by tag); campaigns to groups (birthdays soon, not seen lately, bought recently, big spenders, owing, by tag) sent one by one on WhatsApp, with a history.
+- Stamp cards (per visit or per chosen item), shown and redeemed at the counter.
+- Feedback: optional QR on receipts opens a 1–5 star page; ratings and comments in the app.
+- Busy-hours heatmap (weekday × hour); daily/weekly sales summary by email at a chosen time (needs server email set up).
+- Branches: the product list is shared by all branches (central catalogue); stock is counted per branch from each sale/purchase, with transfers between branches.
+- Not done: bulk SMS (needs an SMS account); per-branch prices.
 
 **Needs outside access first** — FBR and provincial e-invoicing, aggregators, card terminals,
 payment gateways, SMS gateway.

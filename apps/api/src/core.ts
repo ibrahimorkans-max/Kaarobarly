@@ -308,6 +308,23 @@ create table if not exists custom_role (
   id text primary key, tenant_id text not null references tenant, name text not null, base_role text not null,
   permissions text not null default '[]', discount_limit_bp integer, refund_max integer, created_at text not null
 );
+create table if not exists stamp_move (
+  id text primary key, tenant_id text not null references tenant, client_id text not null, qty integer not null,
+  reason text not null default '', invoice_id text, at text not null
+);
+create index if not exists stamp_client on stamp_move (tenant_id, client_id);
+create table if not exists campaign (
+  id text primary key, tenant_id text not null references tenant, name text not null, segment text not null default '{}',
+  message text not null, recipients integer not null default 0, created_by_name text not null default '', created_at text not null
+);
+create table if not exists feedback (
+  id text primary key, tenant_id text not null references tenant, invoice_id text not null unique, rating integer not null,
+  comment text not null default '', at text not null
+);
+create table if not exists stock_transfer (
+  id text primary key, tenant_id text not null references tenant, number text not null, from_id text not null, to_id text not null,
+  date text not null, lines text not null default '[]', note text not null default '', by_name text not null default '', created_at text not null
+);
 create table if not exists pos_event (
   id text primary key, tenant_id text not null references tenant, shift_id text not null, kind text not null,
   reason text not null default '', ref text not null default '', amount integer not null default 0,
@@ -625,6 +642,9 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['service', 'avail_from', "text not null default ''"],
   ['service', 'avail_to', "text not null default ''"],
   ['service', 'sold_out_on', "text not null default ''"],
+  ['client', 'birthday', "text not null default ''"],
+  ['client', 'tags', "text not null default '[]'"],
+  ['stock_move', 'branch_id', 'text'],
 ];
 
 export abstract class BaseDb {

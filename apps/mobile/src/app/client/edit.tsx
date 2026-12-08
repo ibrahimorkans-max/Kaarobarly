@@ -5,12 +5,12 @@ import { Btn, Card, Chips, Field, IconBtn, Loading, Row, Screen, Section } from 
 import { useWorkspace } from '@/lib/workspace';
 import { api } from '@/lib/api';
 import { useTheme, useToast } from '@/lib/app-context';
-import { moneyToInput, parseMoney, type Client } from '@/lib/shared';
+import { cleanTags, moneyToInput, parseMoney, type Client } from '@/lib/shared';
 
 type Form = Omit<Client, 'id' | 'openingBalance' | 'creditLimit' | 'outstanding' | 'credit'> & { openingBalance: string; creditLimit: string };
 const blank: Form = {
   name: '', contactPerson: '', phone: '', whatsapp: '', email: '', cnic: '', ntn: '', address: '', city: '', province: '', country: 'Pakistan',
-  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', priceList: '', notes: '', status: 'active', custom: {},
+  extraAddresses: [], extraContacts: [], category: '', openingBalance: '', creditLimit: '', priceList: '', birthday: '', tags: [], notes: '', status: 'active', custom: {},
 };
 
 export default function ClientEdit() {
@@ -19,6 +19,8 @@ export default function ClientEdit() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [f, setF] = useState<Form | null>(id ? null : blank);
   const [busy, setBusy] = useState(false);
+  // typed as "vip, regular"; cleaned on save
+  const [tagText, setTagText] = useState('');
   const [error, setError] = useState('');
   const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
   const { t: term, fields } = useWorkspace();
@@ -27,7 +29,7 @@ export default function ClientEdit() {
   useEffect(() => {
     if (!id) return;
     api<Client>(`/clients/${id}`)
-      .then((c) => setF({ ...c, openingBalance: c.openingBalance ? moneyToInput(c.openingBalance) : '', creditLimit: c.creditLimit ? moneyToInput(c.creditLimit) : '' }))
+      .then((c) => (setTagText((c.tags ?? []).join(', ')), setF({ ...c, birthday: c.birthday ?? '', tags: c.tags ?? [], openingBalance: c.openingBalance ? moneyToInput(c.openingBalance) : '', creditLimit: c.creditLimit ? moneyToInput(c.creditLimit) : '' })))
       .catch((e) => {
         toast(e.message, 'error');
         router.back();
@@ -48,6 +50,8 @@ export default function ClientEdit() {
         ...f,
         openingBalance,
         creditLimit,
+        birthday: f.birthday.trim(),
+        tags: cleanTags(tagText),
         extraAddresses: f.extraAddresses.map((a) => a.trim()).filter(Boolean),
         extraContacts: f.extraContacts.filter((c) => c.name.trim() || c.phone.trim()),
       };
@@ -132,6 +136,10 @@ export default function ClientEdit() {
         <Field label="NTN / tax number (optional)" value={f.ntn} onChangeText={(v) => set({ ntn: v })} />
         <Field label="Opening balance" value={f.openingBalance} onChangeText={(v) => set({ openingBalance: v })} keyboardType="numbers-and-punctuation" placeholder="0" hint="Amount the client already owes. Use a minus sign if you owe them." />
         <Field label="Credit limit" value={f.creditLimit} onChangeText={(v) => set({ creditLimit: v })} money placeholder="No limit" hint="Most this client may owe. Invoices that go over need a manager's approval. Leave empty for no limit." />
+        <Row gap={10} style={{ alignItems: 'flex-start' }}>
+          <Field style={{ flex: 1 }} label="Birthday" value={f.birthday} onChangeText={(v) => set({ birthday: v.replace(/[^0-9-]/g, '').slice(0, 10) })} placeholder="1990-05-14 or 05-14" keyboardType="numbers-and-punctuation" />
+          <Field style={{ flex: 1 }} label="Tags" value={tagText} onChangeText={setTagText} placeholder="vip, regular" autoCapitalize="none" />
+        </Row>
         <Chips<Client['priceList']> value={f.priceList || 'retail'} onChange={(v) => set({ priceList: v })} options={[{ value: 'retail', label: 'Retail prices' }, { value: 'wholesale', label: 'Wholesale prices' }, { value: 'member', label: 'Member prices' }]} />
         <Field label="Notes" value={f.notes} onChangeText={(v) => set({ notes: v })} multiline />
         <Chips

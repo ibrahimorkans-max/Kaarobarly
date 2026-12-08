@@ -914,7 +914,7 @@ export function payslipHtml(s: Payslip, run: PayrollRun, b: BusinessProfile, pap
 }
 
 /** A compact counter receipt for thermal printers (80 or 58 mm), with a QR of the receipt number. */
-export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string; duplicate?: boolean }, paper: Paper = 'thermal'): string {
+export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; business: BusinessProfile; change?: number; cashier?: string; duplicate?: boolean; feedbackUrl?: string }, paper: Paper = 'thermal'): string {
   const { invoice: i, business: b } = d;
   const m = (v: number) => formatMoney(v, i.currency, i.currencyPrecision);
   const narrow = paper === 'thermal58';
@@ -935,6 +935,7 @@ export function posReceiptHtml(d: { invoice: Invoice; payments: Payment[]; busin
     ${d.change ? t('Change', m(d.change)) : ''}${i.balance > 0 ? t('Udhaar (due)', m(i.balance), 'big') : ''}</table>
     <div class="rule"></div>
     <div class="c">${qrSvg(i.number ?? i.id, narrow ? 90 : 110)}<div class="muted">Show this code for returns</div>
+    ${d.feedbackUrl ? `<div class="rule"></div>${qrSvg(d.feedbackUrl, narrow ? 80 : 96)}<div class="muted">How was it? Scan to rate us</div>` : ''}
     <div style="margin-top:6px">${b.invoiceFooter ? nl(b.invoiceFooter) : 'Thank you for shopping with us!'}</div></div></div>`;
   const css = `.page{font-family:'Courier New',monospace;font-size:${narrow ? 10 : 11.5}px}.c{text-align:center}.shop{font-size:1.35em;font-weight:800}
     .rule{border-top:1px dashed #000;margin:6px 0}table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}.r{text-align:right;white-space:nowrap}

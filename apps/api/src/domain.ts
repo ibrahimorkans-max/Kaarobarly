@@ -92,6 +92,8 @@ export const clientSchema = z.object({
   openingBalance: z.number().int().min(-1e13).max(1e13).default(0),
   creditLimit: z.number().int().min(0).max(1e13).default(0),
   priceList: z.enum(['', 'retail', 'wholesale', 'member']).default(''),
+  birthday: z.union([z.string().regex(/^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Birthday: use 1990-05-14 or 05-14'), z.literal('')]).default(''),
+  tags: z.array(z.string().trim().toLowerCase().min(1).max(30)).max(20).default([]),
   notes: text(4000),
   status: z.enum(['active', 'inactive']).default('active'),
   custom: customSchema,
@@ -267,6 +269,14 @@ export function mapClient(r: Row): Client {
     openingBalance: r.opening_balance,
     creditLimit: r.credit_limit,
     priceList: r.price_list ?? '',
+    birthday: r.birthday ?? '',
+    tags: (() => {
+      try {
+        return JSON.parse(r.tags ?? '[]');
+      } catch {
+        return [];
+      }
+    })(),
     notes: r.notes,
     status: r.status,
     custom: parseCustom(r.custom),
@@ -519,9 +529,9 @@ export function listClients(db: Db, tenantId: string, q: string, limit: number, 
   const like = `%${q}%`;
   return db
     .all(
-      `${CLIENT_SELECT} where c.tenant_id = ? and (c.name like ? or c.phone like ? or c.contact_person like ? or c.city like ?)
+      `${CLIENT_SELECT} where c.tenant_id = ? and (c.name like ? or c.phone like ? or c.contact_person like ? or c.city like ? or c.tags like ?)
        order by c.name collate nocase limit ? offset ?`,
-      tenantId, like, like, like, like, limit, offset,
+      tenantId, like, like, like, like, `%"${q.toLowerCase()}"%`, limit, offset,
     )
     .map(mapClient);
 }

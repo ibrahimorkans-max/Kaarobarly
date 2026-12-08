@@ -8,6 +8,7 @@ import { INVOICE_SELECT, createInvoice, creditCheck, getInvoice, invoiceSchema, 
 import { approve, limitsFor, logEvent, posLimits } from './retail';
 import { HttpError, can, type AuthContext } from './perm';
 import { assertLimit } from './saas';
+import { earnStamps } from './customers';
 import { addPoints, getLoyalty, listPromotions, loyaltyAccount, moment, promotionsFor, settleOrderLines, spendGiftCards } from './growth';
 import { promotionLive, type AppliedPromo, type LoyaltyAccount } from '../../../packages/shared/src/index';
 
@@ -352,12 +353,13 @@ export function sell(db: Db, auth: AuthContext, body: z.infer<typeof saleSchema>
       pointsEarned = Math.floor(Math.max(inv.total - credit, 0) / Math.max(loyalty.spendPerPoint, 1));
       if (pointsEarned) addPoints(db, auth, clientId, pointsEarned, `Earned on ${inv.number}`, inv.id);
     }
+    const stampsEarned = clientId !== walkInClient(db, auth) ? earnStamps(db, auth, clientId, body.lines, inv.id, inv.number ?? '') : 0;
     if (body.tableOrderId) settleOrderLines(db, auth.tenantId, body.tableOrderId, body.settleLines);
     if (body.heldId) db.run('delete from pos_held where id = ? and tenant_id = ?', body.heldId, auth.tenantId);
     const cash = body.tenders.find((x) => x.tender === 'cash')?.amount ?? 0;
     const change = body.cashGiven !== undefined && body.cashGiven > cash ? body.cashGiven - cash : 0;
     db.audit(auth.tenantId, auth.userId, 'pos.sale', 'invoice', inv.id, { total: inv.total, shift: shift.id });
-    return { invoice: getInvoice(db, auth.tenantId, inv.id), change, promotions: priced.promo.applied, memberDiscount: priced.memberDiscount, pointsEarned, pointsBalance: member ? member.points - body.redeemPoints + pointsEarned : null };
+    return { invoice: getInvoice(db, auth.tenantId, inv.id), change, promotions: priced.promo.applied, memberDiscount: priced.memberDiscount, pointsEarned, pointsBalance: member ? member.points - body.redeemPoints + pointsEarned : null, stampsEarned };
   });
 }
 

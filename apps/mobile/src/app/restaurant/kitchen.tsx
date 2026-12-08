@@ -7,6 +7,7 @@ import { useTheme, useToast } from '@/lib/app-context';
 import { ORDER_KIND_LABELS, qtyToString, soldOut, type Kot, type Service } from '@/lib/shared';
 
 const AMBER_MIN = 10;
+const ago = (mins: number) => (mins < 60 ? `${mins} min` : mins < 1440 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${Math.floor(mins / 1440)} days`);
 const RED_MIN = 20;
 
 /** The kitchen display: tickets oldest first with timers. Bump when cooked, Served when it leaves. */
@@ -80,7 +81,7 @@ export default function KitchenScreen() {
                     {!k.cancel && (
                       <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: tone === 'transparent' ? th.primarySoft : tone }}>
                         <Txt v="small" color={tone === 'transparent' ? th.primary : '#fff'} style={{ fontWeight: '800' }}>
-                          {k.status === 'ready' ? 'Ready' : `${mins} min`}
+                          {k.status === 'ready' ? 'Ready' : ago(mins)}
                         </Txt>
                       </View>
                     )}

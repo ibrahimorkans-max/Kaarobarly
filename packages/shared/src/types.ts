@@ -268,6 +268,10 @@ export interface Client {
   creditLimit: number;
   /** which price list this customer buys on ('' = retail) */
   priceList: '' | 'retail' | 'wholesale' | 'member';
+  /** "YYYY-MM-DD" or "MM-DD" ('' = unknown) */
+  birthday: string;
+  /** free labels such as vip, wholesale, regular */
+  tags: string[];
   notes: string;
   status: 'active' | 'inactive';
   /** values for the workspace's custom client fields */

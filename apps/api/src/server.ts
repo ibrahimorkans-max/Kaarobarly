@@ -6,6 +6,7 @@ import { runDue } from './recurring';
 import { ensureAccounts } from './accounts';
 import { dailyDigest } from './push';
 import { stockAlerts } from './stockplus';
+import { runScheduledReports } from './reports-mail';
 
 const port = Number(process.env.PORT || 4000);
 const host = process.env.HOST || '0.0.0.0';
@@ -33,6 +34,9 @@ setInterval(() => {
   digestDay = day;
   void dailyDigest(db, stockAlerts).catch((e) => console.error('Push digest failed:', e));
 }, 10 * 60 * 1000).unref();
+
+// scheduled sales reports by email
+setInterval(() => void runScheduledReports(db).catch((e) => console.error('Scheduled reports failed:', e)), 5 * 60 * 1000).unref();
 
 const server = createApp(db).listen(port, host, () => console.log(`Tijar API listening on http://${host}:${port} (database: ${dbPath})`));
 

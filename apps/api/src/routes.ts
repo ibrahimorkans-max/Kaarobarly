@@ -28,6 +28,7 @@ import { addSampleData } from './sample-data';
 import * as prop from './proposals';
 import * as retail from './retail';
 import * as restaurant from './restaurant';
+import * as cust from './customers';
 import { buildReport, type ReportFilter } from './reports';
 
 /** Anything with Express-style route methods: the Express app on the server, MiniApp on the phone. */
@@ -121,7 +122,7 @@ export function registerRoutes(app: AppLike, db: Db) {
   app.put('/clients/:id', need('clients.manage'), (req: Req, res: Res) => {
     // fields an older app does not send keep their saved values
     const saved = d.getClient(db, T(req), String(req.params.id));
-    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse({ priceList: saved.priceList, ...req.body })), String(req.params.id));
+    upsert(db, 'client', T(req), withCustom(T(req), 'client', d.clientSchema.parse({ priceList: saved.priceList, birthday: saved.birthday, tags: saved.tags, ...req.body })), String(req.params.id));
     db.audit(T(req), req.auth.userId, 'client.update', 'client', String(req.params.id));
     res.json(d.getClient(db, T(req), String(req.params.id)));
   });
@@ -401,6 +402,27 @@ export function registerRoutes(app: AppLike, db: Db) {
   app.post('/promotions', need('pos.manage'), (req: Req, res: Res) => res.status(201).json(growth.savePromotion(db, req.auth, growth.promotionSchema.parse(req.body))));
   app.put('/promotions/:id', need('pos.manage'), (req: Req, res: Res) => res.json(growth.savePromotion(db, req.auth, growth.promotionSchema.parse(req.body), String(req.params.id))));
   app.delete('/promotions/:id', need('pos.manage'), (req: Req, res: Res) => res.json(growth.deletePromotion(db, req.auth, String(req.params.id))));
+  // ------------------------------------------------------------ customers and growth
+  app.get('/stamps/settings', (req: Req, res: Res) => res.json(cust.getStamps(db, T(req))));
+  app.put('/stamps/settings', need('pos.manage'), (req: Req, res: Res) => res.json(cust.saveStamps(db, req.auth, cust.stampsSchema.parse(req.body))));
+  app.get('/clients/:id/stamps', need('pos.sell'), (req: Req, res: Res) => res.json(cust.stampCard(db, T(req), String(req.params.id))));
+  app.post('/clients/:id/stamps/redeem', need('pos.sell'), (req: Req, res: Res) => res.json(cust.redeemStamps(db, req.auth, String(req.params.id))));
+  app.post('/customers/segment', need('clients.manage'), (req: Req, res: Res) => res.json(cust.segmentMembers(db, T(req), cust.segmentSchema.parse(req.body ?? {}))));
+  app.get('/campaigns', need('clients.manage'), (req: Req, res: Res) => res.json(cust.listCampaigns(db, T(req))));
+  app.post('/campaigns', need('clients.manage'), (req: Req, res: Res) => res.status(201).json(cust.saveCampaign(db, req.auth, cust.campaignSchema.parse(req.body))));
+  app.get('/feedback/settings', (req: Req, res: Res) => res.json(cust.getFeedbackSettings(db, T(req))));
+  app.put('/feedback/settings', need('pos.manage'), (req: Req, res: Res) => res.json(cust.saveFeedbackSettings(db, req.auth, z.object({ qrOnReceipt: z.boolean() }).parse(req.body))));
+  app.get('/feedback', need('reports.view'), (req: Req, res: Res) => res.json(cust.feedbackSummary(db, T(req))));
+  app.get('/reports/heatmap', need('reports.view'), (req: Req, res: Res) =>
+    res.json(cust.heatmap(db, T(req), String(req.query.from ?? '') || today(), String(req.query.to ?? '') || today(), Number(req.query.tz ?? 0) || 0, String(req.query.businessId ?? ''))),
+  );
+  app.get('/reports/schedule', need('reports.view'), (req: Req, res: Res) => res.json(cust.getReportSchedule(db, T(req))));
+  app.put('/reports/schedule', need('businesses.manage'), (req: Req, res: Res) => res.json(cust.saveReportSchedule(db, req.auth, cust.scheduleSchema.parse(req.body))));
+  app.get('/reports/summary', need('reports.view'), (req: Req, res: Res) => res.json(cust.salesSummary(db, T(req), String(req.query.from ?? '') || today(), String(req.query.to ?? '') || today())));
+  app.get('/branches/stock', need('invoices.view'), (req: Req, res: Res) => res.json(cust.branchStock(db, T(req))));
+  app.get('/branches/transfers', need('invoices.view'), (req: Req, res: Res) => res.json(cust.listTransfers(db, T(req))));
+  app.post('/branches/transfers', need('stock.manage'), (req: Req, res: Res) => res.status(201).json(cust.createTransfer(db, req.auth, cust.transferSchema.parse(req.body))));
+
   app.get('/loyalty/settings', (req: Req, res: Res) => res.json(growth.getLoyalty(db, T(req))));
   app.put('/loyalty/settings', need('pos.manage'), (req: Req, res: Res) => res.json(growth.saveLoyalty(db, req.auth, growth.loyaltySchema.parse(req.body))));
   app.get('/loyalty/find', (req: Req, res: Res) => res.json(growth.findMember(db, T(req), String(req.query.phone ?? ''))));

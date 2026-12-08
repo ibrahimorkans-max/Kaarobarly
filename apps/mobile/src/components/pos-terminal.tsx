@@ -5,11 +5,12 @@ import { Platform, Pressable, Switch, View, useWindowDimensions } from 'react-na
 import { DocumentViewer } from '@/components/doc-viewer';
 import { BarcodeScanner } from '@/components/scanner';
 import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, KV, Loader, Notice, Row, Screen, SearchBar, Select, Sheet, Txt, dt, fm, todayStr } from '@/components/ui';
-import { ApiError, api, useApi } from '@/lib/api';
+import { API_URL, ApiError, api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { newKey } from '@/lib/invoice-draft';
 import { posReceiptHtml, printDoc, type Paper } from '@/lib/pdf';
 import { local } from '@/lib/storage';
+import type { StampCard } from '@/lib/shared';
 import { DISCOUNT_REASONS, PRICE_LIST_LABELS, hhmm, onMenuNow, soldOut, packUnitPrice, unitPriceFor, type PackUnit, type PosLimits, POS_TENDERS, POS_TENDER_LABELS, computeInvoice, moneyToInput, parseMoney, qtyToString, type AppliedPromo, type BusinessProfile, type Client, type HeldBill, type Invoice, type LoyaltyAccount, type Payment, type PosLine, type PosShift, type PosTender, type Service, type TableOrder, type ZReport } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
 import { drawerEscPos, receiptEscPos } from '@/lib/escpos';
@@ -99,6 +100,8 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const [printers, setPrinters] = useState<PrinterSettings>({});
   const [counter, setCounter] = useState<CounterSettings>(COUNTER_DEFAULTS);
   const [paid, setPaid] = useState<{ number: string; total: number; change: number } | null>(null);
+  const feedbackQ = useApi<{ qrOnReceipt: boolean }>('/feedback/settings');
+  const fbUrl = (id: string) => (feedbackQ.data?.qrOnReceipt ? `${API_URL}/f/${id}` : undefined);
   const limitsQ = useApi<PosLimits & { mine: { discountBp: number; refundMax: number }; hasPin: boolean }>('/pos/limits');
   // variants and packs: which product's choices are open
   const [pick, setPick] = useState<Service | null>(null);
@@ -142,7 +145,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     for (let i = 0; i < counter.copies; i++) {
       if (printers.receipt) await btReceipt(sale, i === 0 && counter.drawer && cashSale);
       else if (business) {
-        await printDoc(posReceiptHtml({ invoice: sale.invoice, payments: sale.payments, business, change: sale.change, cashier: user?.name }, 'thermal'), 'thermal').catch((e) => toast(`Printer: ${e.message}`, 'error'));
+        await printDoc(posReceiptHtml({ invoice: sale.invoice, payments: sale.payments, business, change: sale.change, cashier: user?.name, feedbackUrl: fbUrl(sale.invoice.id) }, 'thermal'), 'thermal').catch((e) => toast(`Printer: ${e.message}`, 'error'));
         // a browser opens one print dialog; a second copy is printed from it
         if (!(globalThis as any).kaarobarlyDesktop) break;
       }
@@ -233,6 +236,19 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
   const change = given > cashAmount ? given - cashAmount : 0;
 
   const client = (clients.data ?? []).find((c) => c.id === clientId);
+  // the customer's stamp card, when stamp cards are on
+  const stampsQ = useApi<StampCard>(clientId ? `/clients/${clientId}/stamps` : null);
+  const stampsOn = useApi<{ enabled: boolean }>('/stamps/settings').data?.enabled;
+  async function redeemStamp() {
+    if (!clientId) return;
+    try {
+      const c = await api<StampCard>(`/clients/${clientId}/stamps/redeem`, { method: 'POST' });
+      stampsQ.setData(c);
+      toast(`Reward given: ${c.reward}`);
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  }
   const list = client?.priceList || '';
   /** the catalogue price for this customer's list, quantity and today */
   const priceOf = useCallback((serviceId: string | null, qty: number, fallback: number) => {
@@ -473,7 +489,7 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
     setSheet('cart');
   }
 
-  const buildReceipt = useCallback((paper: Paper) => (done && business ? posReceiptHtml({ invoice: done.invoice, payments: done.payments, business, change: done.change, cashier: user?.name }, paper) : ''), [done, business, user]);
+  const buildReceipt = useCallback((paper: Paper) => (done && business ? posReceiptHtml({ invoice: done.invoice, payments: done.payments, business, change: done.change, cashier: user?.name, feedbackUrl: fbUrl(done.invoice.id) }, paper) : ''), [done, business, user, feedbackQ.data]);
 
   if (!can('pos.sell'))
     return (
@@ -628,6 +644,15 @@ export function PosTerminal({ orderId }: { orderId?: string } = {}) {
             {client.outstanding ? `Owes ${m(client.outstanding)}` : 'Nothing owed'}
             {client.creditLimit ? ` · limit ${m(client.creditLimit)}` : ''}
           </Txt>
+        )}
+        {!!client && stampsOn && stampsQ.data && (
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Txt v="small">
+              {'●'.repeat(Math.min(stampsQ.data.stamps % stampsQ.data.need, 20))}
+              {'○'.repeat(Math.max(stampsQ.data.need - (stampsQ.data.stamps % stampsQ.data.need), 0))} {stampsQ.data.stamps % stampsQ.data.need}/{stampsQ.data.need} stamps
+            </Txt>
+            {stampsQ.data.ready > 0 && <Btn small kind="secondary" icon="gift-outline" title={`Give ${stampsQ.data.reward}`} onPress={redeemStamp} />}
+          </Row>
         )}
         {!order && (
           <>

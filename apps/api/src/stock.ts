@@ -18,6 +18,8 @@ export interface MoveInput {
   kind: StockMoveKind;
   refType: string;
   refId: string | null;
+  /** the branch (business) whose shelf this is; found from the document when left out */
+  branchId?: string | null;
   refNumber?: string;
   note?: string;
   batchNo?: string;
@@ -32,11 +34,20 @@ export function onHand(db: Db, tenantId: string, itemId: string): number {
 export const isTracked = (db: Db, tenantId: string, itemId: string | null | undefined) =>
   !!itemId && !!db.get('select 1 from service where id = ? and tenant_id = ? and track_stock = 1', itemId, tenantId);
 
+// documents that belong to one branch
+const BRANCH_OF: Record<string, string> = { invoice: 'invoice', credit_note: 'credit_note', purchase: 'purchase', receipt: 'goods_receipt' };
+function branchOf(db: Db, tenantId: string, refType: string, refId: string | null): string | null {
+  const table = BRANCH_OF[refType];
+  if (!table || !refId) return null;
+  return db.get(`select business_id from ${table} where id = ? and tenant_id = ?`, refId, tenantId)?.business_id ?? null;
+}
+
 export function addMove(db: Db, auth: AuthContext, m: MoveInput) {
   if (!m.qty) return;
+  const branch = m.branchId !== undefined ? m.branchId : branchOf(db, auth.tenantId, m.refType, m.refId);
   db.run(
-    'insert into stock_move (id, tenant_id, item_id, date, qty, unit_cost, kind, ref_type, ref_id, ref_number, note, created_by, created_at, batch_no, expiry) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    uid(), auth.tenantId, m.itemId, m.date, m.qty, m.unitCost ?? 0, m.kind, m.refType, m.refId, m.refNumber ?? '', (m.note ?? '').slice(0, 500), auth.userId, now(), m.batchNo ?? '', m.expiry ?? '',
+    'insert into stock_move (id, tenant_id, item_id, date, qty, unit_cost, kind, ref_type, ref_id, ref_number, note, created_by, created_at, batch_no, expiry, branch_id) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    uid(), auth.tenantId, m.itemId, m.date, m.qty, m.unitCost ?? 0, m.kind, m.refType, m.refId, m.refNumber ?? '', (m.note ?? '').slice(0, 500), auth.userId, now(), m.batchNo ?? '', m.expiry ?? '', branch,
   );
 }
 

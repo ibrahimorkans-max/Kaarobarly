@@ -24,6 +24,8 @@ import { deleteAccount, exportAllData } from './account';
 import { reportFileName, reportWorkbook } from './excel';
 import { shopOrder, shopOrderSchema, shopPage } from './growth';
 import { tableMenuPage, tableOrder, tableOrderSchema } from './restaurant';
+import { feedbackPage, feedbackSchema, submitFeedback } from './customers';
+import { sendReportNow } from './reports-mail';
 import * as saas2 from './saas2';
 import * as push from './push';
 import * as site from './website';
@@ -72,6 +74,19 @@ export function createApp(db: Db) {
   app.post('/s/:token/order', (req, res, next) => {
     try {
       res.status(201).json(shopOrder(db, String(req.params.token), shopOrderSchema.parse(req.body)));
+    } catch (e) {
+      next(e);
+    }
+  });
+  // Receipt feedback: the QR on a receipt opens this (the receipt id is the key)
+  app.get('/f/:id', (req, res) => {
+    const html = feedbackPage(db, String(req.params.id));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">Receipt not found.</p>');
+  });
+  app.post('/f/:id', (req, res, next) => {
+    try {
+      res.status(201).json(submitFeedback(db, String(req.params.id), feedbackSchema.parse(req.body)));
     } catch (e) {
       next(e);
     }
@@ -343,6 +358,13 @@ export function createApp(db: Db) {
     res.json(db.all('select id, name, email, role, status, custom_role_id as customRoleId from app_user where tenant_id = ? order by created_at', T(req)));
   });
   // custom roles: the owner picks permissions and counter limits; team members get them on next sign-in
+  app.post('/reports/schedule/send', need('reports.view'), async (req, res, next) => {
+    try {
+      res.json(await sendReportNow(db, T(req), req.body?.kind === 'weekly' ? 'weekly' : 'daily'));
+    } catch (e) {
+      next(e);
+    }
+  });
   app.get('/roles', need('users.manage'), (req, res) => res.json(retail.listRoles(db, T(req))));
   app.post('/roles', need('users.manage'), (req, res) => res.status(201).json(retail.saveRole(db, req.auth, retail.roleSchema.parse(req.body))));
   app.put('/roles/:id', need('users.manage'), (req, res) => res.json(retail.saveRole(db, req.auth, retail.roleSchema.parse(req.body), String(req.params.id))));

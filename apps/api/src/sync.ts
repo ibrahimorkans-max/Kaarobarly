@@ -56,6 +56,10 @@ export const SYNC_TABLES = [
   'table_order',
   'kot',
   'appointment',
+  'stamp_move',
+  'campaign',
+  'feedback',
+  'stock_transfer',
   'counter',
 ] as const;
 type SyncTable = (typeof SYNC_TABLES)[number];

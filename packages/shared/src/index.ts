@@ -16,3 +16,4 @@ export * from './stockplus';
 export * from './growth';
 export * from './proposals';
 export * from './retail';
+export * from './customers';

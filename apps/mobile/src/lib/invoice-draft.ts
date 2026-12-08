@@ -315,7 +315,7 @@ export function draftPreview(d: InvoiceDraft, business: BusinessProfile, client:
   };
   const blankClient: Client = {
     id: d.clientId, name: d.clientName, contactPerson: '', phone: '', whatsapp: '', email: '', cnic: '', ntn: '', address: '', city: '', province: '', country: '',
-    extraAddresses: [], extraContacts: [], category: '', openingBalance: 0, creditLimit: 0, priceList: '', notes: '', status: 'active', custom: {},
+    extraAddresses: [], extraContacts: [], category: '', openingBalance: 0, creditLimit: 0, priceList: '', birthday: '', tags: [], notes: '', status: 'active', custom: {},
   };
   return { invoice, business, client: client ?? blankClient, payments: [] };
 }
