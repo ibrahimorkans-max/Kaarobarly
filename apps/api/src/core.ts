@@ -325,6 +325,43 @@ create table if not exists stock_transfer (
   id text primary key, tenant_id text not null references tenant, number text not null, from_id text not null, to_id text not null,
   date text not null, lines text not null default '[]', note text not null default '', by_name text not null default '', created_at text not null
 );
+create table if not exists measurement_profile (
+  id text primary key, tenant_id text not null references tenant, client_id text not null, garment text not null, name text not null default '',
+  unit text not null default 'in', vals text not null default '{}', notes text not null default '', body_shape text not null default '[]',
+  fit text not null default 'regular', taken_on text not null, created_at text not null, updated_at text not null
+);
+create index if not exists measurement_client on measurement_profile (tenant_id, client_id);
+create table if not exists measurement_version (
+  id text primary key, tenant_id text not null references tenant, profile_id text not null, vals text not null, unit text not null,
+  note text not null default '', by_name text not null default '', created_at text not null
+);
+create table if not exists stitch_order (
+  id text primary key, tenant_id text not null references tenant, number text not null, client_id text not null, business_id text not null,
+  order_date text not null, delivery_date text not null, urgent integer not null default 0, status text not null default 'received',
+  worker_id text, items text not null default '[]', instructions text not null default '', notes text not null default '',
+  photos text not null default '[]', total integer not null default 0, invoice_id text, token text not null,
+  created_at text not null, updated_at text not null
+);
+create index if not exists stitch_order_status on stitch_order (tenant_id, status, delivery_date);
+create table if not exists stitch_status (
+  id text primary key, tenant_id text not null references tenant, order_id text not null, status text not null,
+  note text not null default '', by_name text not null default '', created_at text not null
+);
+create table if not exists design (
+  id text primary key, tenant_id text not null references tenant, name text not null, category text not null default '',
+  config text not null default '{}', image text not null default '', price integer not null default 0, description text not null default '',
+  favourite integer not null default 0, preset integer not null default 0, created_at text not null
+);
+create table if not exists ai_preview (
+  id text primary key, tenant_id text not null references tenant, kind text not null, design_id text, order_id text, client_id text,
+  prompt text not null default '', model text not null default '', image text not null default '', status text not null default 'ready',
+  error text not null default '', approval text not null default 'pending', approval_note text not null default '', token text not null,
+  created_by text not null, created_at text not null
+);
+create table if not exists customer_photo (
+  id text primary key, tenant_id text not null references tenant, client_id text not null, image text not null,
+  consent_at text not null, consent_by text not null default '', created_at text not null
+);
 create table if not exists pos_event (
   id text primary key, tenant_id text not null references tenant, shift_id text not null, kind text not null,
   reason text not null default '', ref text not null default '', amount integer not null default 0,

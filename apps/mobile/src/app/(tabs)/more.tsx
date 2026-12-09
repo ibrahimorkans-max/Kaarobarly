@@ -60,6 +60,9 @@ export default function More() {
         {on('inventory') && <MenuRow icon="git-network-outline" title="Branches" sub="Stock per branch and transfers between them" onPress={() => router.push('/branches')} />}
         {on('restaurant') && <MenuRow icon="restaurant-outline" title="Restaurant" sub="Tables, takeaway, delivery and online orders" onPress={() => router.push('/restaurant')} />}
         {on('restaurant') && <MenuRow icon="flame-outline" title="Kitchen screen" sub="Tickets to cook, oldest first" onPress={() => router.push('/restaurant/kitchen')} />}
+        {on('tailoring') && <MenuRow icon="cut-outline" title="Tailoring" sub="Today's orders, deliveries and workers" onPress={() => router.push('/tailor')} />}
+        {on('tailoring') && <MenuRow icon="body-outline" title="Measurement Studio" sub="Body diagram, measurement book and history" onPress={() => router.push('/tailor/book')} />}
+        {on('tailoring') && <MenuRow icon="color-palette-outline" title="Designs & AI studio" sub="Design library, customizer and AI previews" onPress={() => router.push('/tailor/designs')} />}
         {on('appointments') && <MenuRow icon="calendar-outline" title="Appointments" sub="Bookings by staff and the walk-in queue" onPress={() => router.push('/appointments')} />}
         {on('loyalty') && <MenuRow icon="gift-outline" title="Loyalty & gift cards" sub="Points, member tiers and gift cards" onPress={() => router.push('/loyalty')} />}
         {on('loyalty') && <MenuRow icon="pricetags-outline" title="Promotions" sub="Happy hours, buy X get Y, bundles, coupons" onPress={() => router.push('/promotions')} />}

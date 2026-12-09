@@ -107,6 +107,15 @@ function Navigation() {
           <Stack.Screen name="restaurant/order" options={{ title: 'Order' }} />
           <Stack.Screen name="restaurant/kitchen" options={{ title: 'Kitchen' }} />
           <Stack.Screen name="appointments" options={{ title: 'Appointments' }} />
+          <Stack.Screen name="tailor/index" options={{ title: 'Tailoring' }} />
+          <Stack.Screen name="tailor/measure" options={{ title: 'Measurement Studio' }} />
+          <Stack.Screen name="tailor/book" options={{ title: 'Measurement book' }} />
+          <Stack.Screen name="tailor/orders" options={{ title: 'Stitching orders' }} />
+          <Stack.Screen name="tailor/order" options={{ title: 'Order' }} />
+          <Stack.Screen name="tailor/designs" options={{ title: 'Designs' }} />
+          <Stack.Screen name="tailor/studio" options={{ title: 'AI Fashion Studio' }} />
+          <Stack.Screen name="tailor/calendar" options={{ title: 'Delivery calendar' }} />
+          <Stack.Screen name="tailor/settings" options={{ title: 'Tailoring settings' }} />
           <Stack.Screen name="loyalty" options={{ title: 'Loyalty & gift cards' }} />
           <Stack.Screen name="promotions" options={{ title: 'Promotions' }} />
           <Stack.Screen name="shop" options={{ title: 'Online shop' }} />

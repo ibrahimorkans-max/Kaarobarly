@@ -27,6 +27,50 @@ const MODEL_HINT: Record<Provider, string> = {
   openrouter: 'A model id from openrouter.ai/models, e.g. provider/model-name',
 };
 
+interface ImageConfig {
+  ready: boolean;
+  model: string;
+  hasKey: boolean;
+  keyHint: string;
+  serverKey: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** The image AI used by the tailoring AI Fashion Studio (an OpenAI images key). */
+function FashionImages() {
+  const toast = useToast();
+  const { data, setData } = useApi<ImageConfig>('/platform/ai-images');
+  const [key, setKey] = useState('');
+  const [model, setModel] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  async function save() {
+    setBusy(true);
+    try {
+      setData(await api<ImageConfig>('/platform/ai-images', { method: 'PUT', body: { apiKey: key.trim(), model: model.trim() } }));
+      setKey('');
+      toast('Fashion image AI saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card style={{ gap: 8 }}>
+      <Txt v="label">Fashion images (tailoring AI studio)</Txt>
+      <KV k="Status" v={data.ready ? `Ready · ${data.model}` : 'Not set up'} bold />
+      {data.hasKey && <KV k="Key" v={data.keyHint} />}
+      {data.serverKey && <Txt v="small">Using OPENAI_API_KEY from the server (or the OpenAI key above) until you save one here.</Txt>}
+      <Txt v="small">Makes the design-on-model and try-on pictures. Each picture counts as one AI request of the customer's plan. Without a key, tailors see a clear "not set up" message; nothing is faked.</Txt>
+      <Field label={data.hasKey ? `OpenAI API key (saved ${data.keyHint}; leave empty to keep)` : 'OpenAI API key'} value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} hint="From platform.openai.com › API keys (needs image access)" />
+      <Field label="Image model" value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder="gpt-image-1" />
+      <Btn title="Save fashion image AI" onPress={save} loading={busy} />
+    </Card>
+  );
+}
+
 /** SaaS owner only: the one AI service every account uses, within its plan's monthly allowance. */
 export default function AdminAi() {
   const toast = useToast();
@@ -99,6 +143,7 @@ export default function AdminAi() {
             <Field label="Model" value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder={provider === 'anthropic' ? 'claude-opus-5-5' : ''} hint={MODEL_HINT[provider]} />
             <Btn title="Save" onPress={save} loading={busy === 'save'} />
             <Btn kind="secondary" title="Test connection" onPress={test} loading={busy === 'test'} disabled={!data.ready} />
+            <FashionImages />
           </>
         )}
       </Loader>

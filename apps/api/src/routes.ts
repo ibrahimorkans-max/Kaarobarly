@@ -28,6 +28,7 @@ import { addSampleData } from './sample-data';
 import * as prop from './proposals';
 import * as retail from './retail';
 import * as restaurant from './restaurant';
+import * as tailor from './tailor';
 import * as cust from './customers';
 import { buildReport, type ReportFilter } from './reports';
 
@@ -501,6 +502,41 @@ export function registerRoutes(app: AppLike, db: Db) {
     const r = range(req);
     const by = z.enum(['item', 'client', 'category', 'cashier']).catch('item').parse(req.query.by);
     res.json(fin2.profitability(db, T(req), by, r.from, r.to));
+  });
+
+  // ------------------------------------------------------------ tailoring: measurements, stitching orders, designs
+  const q = (req: Req, k: string) => String(req.query[k] ?? '');
+  app.get('/tailor/settings', (req: Req, res: Res) => res.json(tailor.tailorSettings(db, T(req))));
+  app.put('/tailor/settings', need('businesses.manage'), (req: Req, res: Res) => res.json(tailor.saveTailorSettings(db, req.auth, tailor.tailorSettingsSchema.parse(req.body))));
+  app.get('/tailor/dashboard', (req: Req, res: Res) => res.json(tailor.tailorDashboard(db, T(req))));
+  app.get('/tailor/calendar', (req: Req, res: Res) => res.json(tailor.deliveryCalendar(db, T(req), people2.monthSchema.parse(q(req, 'month') || today().slice(0, 7)))));
+  app.get('/tailor/measurements', (req: Req, res: Res) => res.json(tailor.listProfiles(db, T(req), q(req, 'clientId'), q(req, 'q'))));
+  app.get('/tailor/measurements/:id', (req: Req, res: Res) => res.json(tailor.getProfile(db, T(req), String(req.params.id))));
+  app.post('/tailor/measurements', need('clients.manage'), (req: Req, res: Res) => res.status(201).json(tailor.saveProfile(db, req.auth, tailor.profileSchema.parse(req.body))));
+  app.put('/tailor/measurements/:id', need('clients.manage'), (req: Req, res: Res) => res.json(tailor.saveProfile(db, req.auth, tailor.profileSchema.parse(req.body), String(req.params.id))));
+  app.delete('/tailor/measurements/:id', need('clients.manage'), (req: Req, res: Res) => {
+    tailor.deleteProfile(db, req.auth, String(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get('/tailor/orders', (req: Req, res: Res) => res.json(tailor.listStitchOrders(db, T(req), { status: q(req, 'status'), q: q(req, 'q'), clientId: q(req, 'clientId'), workerId: q(req, 'workerId'), from: q(req, 'from'), to: q(req, 'to') })));
+  app.get('/tailor/orders/:id', (req: Req, res: Res) => res.json(tailor.getStitchOrder(db, T(req), String(req.params.id))));
+  app.post('/tailor/orders', need('invoices.create'), (req: Req, res: Res) => res.status(201).json(tailor.createStitchOrder(db, req.auth, tailor.orderSchema.parse(req.body), can(req, 'payments.verify'))));
+  app.put('/tailor/orders/:id', need('invoices.create'), (req: Req, res: Res) => res.json(tailor.updateStitchOrder(db, req.auth, String(req.params.id), tailor.orderUpdateSchema.parse(req.body))));
+  app.post('/tailor/orders/:id/status', need('invoices.view'), (req: Req, res: Res) => {
+    const body = tailor.statusSchema.parse(req.body);
+    if (body.status === 'cancelled' && !can(req, 'invoices.cancel')) throw new HttpError(403, 'You do not have permission to cancel orders.');
+    res.json(tailor.setStitchStatus(db, req.auth, String(req.params.id), body));
+  });
+  app.post('/tailor/orders/:id/pay', need('payments.record'), (req: Req, res: Res) => res.json(tailor.payStitchOrder(db, req.auth, String(req.params.id), tailor.orderPaymentSchema.parse(req.body), can(req, 'payments.verify'))));
+  app.put('/tailor/orders/:id/photos', need('invoices.create'), (req: Req, res: Res) => res.json(tailor.setOrderPhotos(db, req.auth, String(req.params.id), tailor.photosSchema.parse(req.body))));
+  app.post('/tailor/orders/:id/repeat', need('invoices.create'), (req: Req, res: Res) => res.status(201).json(tailor.repeatStitchOrder(db, req.auth, String(req.params.id), can(req, 'payments.verify'))));
+  app.get('/tailor/designs', (req: Req, res: Res) => res.json(tailor.listDesigns(db, T(req), q(req, 'q'), q(req, 'category'))));
+  app.get('/tailor/designs/:id', (req: Req, res: Res) => res.json(tailor.getDesign(db, T(req), String(req.params.id))));
+  app.post('/tailor/designs', need('clients.manage'), (req: Req, res: Res) => res.status(201).json(tailor.saveDesign(db, req.auth, tailor.designSchema.parse(req.body))));
+  app.put('/tailor/designs/:id', need('clients.manage'), (req: Req, res: Res) => res.json(tailor.saveDesign(db, req.auth, tailor.designSchema.parse(req.body), String(req.params.id))));
+  app.delete('/tailor/designs/:id', need('clients.manage'), (req: Req, res: Res) => {
+    tailor.deleteDesign(db, req.auth, String(req.params.id));
+    res.json({ ok: true });
   });
 
   // ------------------------------------------------------------ attendance, targets, cashier performance

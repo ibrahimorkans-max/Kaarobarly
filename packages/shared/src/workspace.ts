@@ -10,6 +10,7 @@ export const MODULES = [
   'pos',
   'restaurant',
   'appointments',
+  'tailoring',
   'loyalty',
   'onlineShop',
   'invoices',
@@ -36,6 +37,7 @@ export const MODULE_INFO: Record<ModuleKey, { name: string; hint: string; icon: 
   pos: { name: 'Point of sale (POS)', hint: 'Fast counter sales with scanning, shifts, receipts and returns', icon: 'calculator-outline' },
   restaurant: { name: 'Restaurant', hint: 'Tables, dine-in, takeaway and delivery orders, kitchen tickets and screen', icon: 'restaurant-outline' },
   appointments: { name: 'Appointments', hint: 'Bookings by staff, walk-in queue, and billing when done', icon: 'calendar-outline' },
+  tailoring: { name: 'Tailoring (silai)', hint: 'Measurement book, stitching orders, designs and AI previews', icon: 'cut-outline' },
   loyalty: { name: 'Loyalty, promotions and gift cards', hint: 'Points, member tiers, coupons, happy hours and gift cards', icon: 'gift-outline' },
   onlineShop: { name: 'Online shop', hint: 'A shareable catalogue; customers order and it arrives at your counter', icon: 'storefront-outline' },
   invoices: { name: 'Invoices', hint: 'Bills you send to customers', icon: 'document-text-outline', core: true },
@@ -159,13 +161,14 @@ export const BUSINESS_TYPES = [
   'education',
   'rental',
   'freelancer',
+  'tailor',
   'other',
 ] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 /** Short code in document numbers of an added business type (INV-RST-00001). */
 export const TYPE_CODES: Record<BusinessType, string> = {
   services: 'SRV', retail: 'RTL', wholesale: 'WHS', manufacturing: 'MFG', restaurant: 'RST', clinic: 'CLN',
-  construction: 'CON', transport: 'TRN', education: 'EDU', rental: 'RNT', freelancer: 'FRL', other: 'OTH',
+  construction: 'CON', transport: 'TRN', education: 'EDU', rental: 'RNT', freelancer: 'FRL', tailor: 'TLR', other: 'OTH',
 };
 
 export interface Preset {
@@ -178,7 +181,7 @@ export interface Preset {
   fields: Omit<CustomField, 'id'>[];
 }
 
-const ALL: ModuleKey[] = MODULES.filter((m) => m !== 'restaurant' && m !== 'appointments');
+const ALL: ModuleKey[] = MODULES.filter((m) => m !== 'restaurant' && m !== 'appointments' && m !== 'tailoring');
 const BASIC: ModuleKey[] = ['invoices', 'payments', 'quotations', 'finance', 'accounts', 'reports', 'budgets', 'payroll', 'expenseClaims'];
 const field = (entity: FieldEntity, label: string, type: FieldType = 'text', options: string[] = [], showOnPdf = false): Omit<CustomField, 'id'> => ({ entity, label, type, options, required: false, showOnPdf });
 
@@ -281,6 +284,15 @@ export const PRESETS: Record<BusinessType, Preset> = {
     terms: {},
     itemTypes: ['Service'],
     fields: [field('invoice', 'Project', 'text', [], true)],
+  },
+  tailor: {
+    name: 'Tailor / boutique',
+    hint: 'Tailors, boutiques, stitching shops, designers',
+    icon: 'cut-outline',
+    modules: ['tailoring', 'invoices', 'payments', 'inventory', 'purchases', 'finance', 'accounts', 'reports', 'payroll', 'dayClose'],
+    terms: { client: 'Customer', clients: 'Customers', item: 'Stitching', items: 'Stitching & fabric' },
+    itemTypes: ['Stitching', 'Fabric', 'Accessory'],
+    fields: [field('client', 'Measurement no.'), field('invoice', 'Stitch order no.', 'text', [], true)],
   },
   other: {
     name: 'Something else',

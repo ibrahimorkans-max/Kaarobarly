@@ -69,6 +69,18 @@ const UR: Record<string, string> = {
   'Invoices, stock, payments and staff in one app, set up for your kind of business in minutes.': 'انوائس، اسٹاک، ادائیگیاں اور عملہ ایک ایپ میں، چند منٹ میں آپ کے کاروبار کے مطابق۔',
   'Scan, bill and print at the counter. It keeps working without internet and syncs when you are back online.': 'کاؤنٹر پر اسکین کریں، بل بنائیں اور پرنٹ کریں۔ انٹرنیٹ کے بغیر بھی چلتی ہے اور بعد میں سنک ہو جاتی ہے۔',
   'Start with a free 30-day Pro trial, then pick the plan that fits. You can upgrade any time.': '30 دن کے مفت پرو ٹرائل سے شروع کریں، پھر اپنا پلان چنیں۔ کبھی بھی اپگریڈ کریں۔',
+  // tailoring
+  Tailoring: 'سلائی', 'Measurement Studio': 'ناپ اسٹوڈیو', 'Measurement book': 'ناپ کی کتاب', Measurements: 'ناپ', 'Stitching orders': 'سلائی کے آرڈر', Designs: 'ڈیزائن',
+  'AI Fashion Studio': 'اے آئی فیشن اسٹوڈیو', 'Delivery calendar': 'ڈیلیوری کیلنڈر', Templates: 'نمونے', 'New order': 'نیا آرڈر', Orders: 'آرڈرز', Workers: 'کاریگر',
+  'Take measurements': 'ناپ لیں', 'Speak measurements': 'ناپ بولیں', 'Say or type them': 'بولیں یا لکھیں', 'Compare with before': 'پہلے سے موازنہ', 'Fit and body': 'فٹنگ اور جسم',
+  'Next deliveries': 'اگلی ڈیلیوریاں', 'In work': 'زیر تکمیل', 'Ready for pickup': 'لے جانے کو تیار', 'Due today': 'آج دینا ہے', Late: 'تاخیر', Urgent: 'فوری',
+  'Delivered today': 'آج دیے گئے', 'Customers measured': 'ناپ والے گاہک', 'Received this month': 'اس ماہ وصول', 'Still to collect': 'ابھی وصول کرنا ہے',
+  'Take payment': 'ادائیگی لیں', 'Record payment': 'ادائیگی درج کریں', 'Print slip': 'پرچی پرنٹ کریں', 'Tracking QR': 'ٹریکنگ کیو آر', 'AI preview': 'اے آئی جھلک', 'Repeat order': 'دوبارہ آرڈر',
+  'Cancel order': 'آرڈر منسوخ کریں', Stages: 'مراحل', Garments: 'کپڑے', Money: 'رقم', Photos: 'تصاویر', 'Add photo': 'تصویر شامل کریں', 'Add another garment': 'ایک اور کپڑا شامل کریں',
+  'Book order': 'آرڈر بک کریں', 'Design a garment': 'کپڑا ڈیزائن کریں', 'Save design': 'ڈیزائن محفوظ کریں', 'Order this': 'یہ آرڈر کریں', 'Make AI picture': 'اے آئی تصویر بنائیں',
+  'On a model': 'ماڈل پر', "On the customer's photo": 'گاہک کی تصویر پر', Gallery: 'گیلری', 'Send to customer for approval': 'منظوری کے لیے گاہک کو بھیجیں', 'Copy link': 'لنک کاپی کریں',
+  'Read the measurements': 'ناپ پڑھیں', 'Use these values': 'یہ ناپ لگائیں', 'Is this right?': 'کیا یہ درست ہے؟', 'Voice entry': 'آواز سے اندراج', Print: 'پرنٹ',
+  Normal: 'عام', '⚡ Urgent': '⚡ فوری', Booking: 'بکنگ', Progress: 'پیش رفت', Reminder: 'یاددہانی', Ready: 'تیار', 'Payment received': 'ادائیگی موصول', 'Measurements saved': 'ناپ محفوظ',
   Language: 'زبان', 'Plan & usage': 'پلان اور استعمال', 'Smart tools': 'سمارٹ ٹولز', Alerts: 'الرٹس', 'Ask Tijar': 'تجار سے پوچھیں', 'Quick entry': 'فوری اندراج', Automation: 'آٹومیشن', People: 'لوگ', Approvals: 'منظوریاں', Payroll: 'تنخواہیں', Employees: 'ملازمین', 'Expense claims': 'اخراجات کے دعوے', Claims: 'دعوے', Team: 'ٹیم', 'App language': 'ایپ کی زبان', 'Sign out': 'سائن آؤٹ',
 };
 

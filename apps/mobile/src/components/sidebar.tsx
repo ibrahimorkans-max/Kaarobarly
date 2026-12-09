@@ -26,6 +26,11 @@ function groups(t: (k: TermKey) => string): Group[] {
         { icon: 'grid-outline', title: 'Home', href: '/' },
         { icon: 'scan-outline', title: 'POS counter', href: '/pos', mod: 'pos' },
         { icon: 'restaurant-outline', title: 'Restaurant', href: '/restaurant', mod: 'restaurant' },
+        { icon: 'cut-outline', title: 'Tailoring', href: '/tailor', mod: 'tailoring' },
+        { icon: 'list-outline', title: 'Stitching orders', href: '/tailor/orders', mod: 'tailoring' },
+        { icon: 'body-outline', title: 'Measurements', href: '/tailor/book', mod: 'tailoring' },
+        { icon: 'color-palette-outline', title: 'Designs', href: '/tailor/designs', mod: 'tailoring' },
+        { icon: 'sparkles-outline', title: 'AI Fashion Studio', href: '/tailor/studio', mod: 'tailoring' },
         { icon: 'document-text-outline', title: t('invoices'), href: '/invoices' },
         { icon: 'document-outline', title: t('quotations'), href: '/quotations', mod: 'quotations' },
         { icon: 'briefcase-outline', title: 'Proposals', href: '/proposals', mod: 'quotations' },
@@ -110,7 +115,8 @@ export function Sidebar() {
       return !c;
     });
   };
-  const active = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
+  // the tailoring home has its own pages listed beside it, so it lights up only on itself
+  const active = (href: string) => (href === '/' || href === '/tailor' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`));
   const width = collapsed ? 76 : 248;
   // the sidebar follows the bottom-bar style chosen in Settings (or matching the Home dashboard)
   const [, look] = useNavStyle();

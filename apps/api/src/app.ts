@@ -33,6 +33,8 @@ import * as msg from './messaging';
 import { MiniApp } from './mini';
 import { portalInvoice, portalPage } from './portal';
 import * as ai from './ai';
+import * as fashion from './fashion-ai';
+import { trackingPage } from './tailor';
 import * as saas from './saas';
 import * as ed from './editions';
 import * as retail from './retail';
@@ -70,6 +72,30 @@ export function createApp(db: Db) {
     const html = shopPage(db, String(req.params.token));
     res.setHeader('Cache-Control', 'no-store');
     res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">This shop is closed right now.</p>');
+  });
+  // Public tailoring pages: order tracking (from the QR on the receipt) and design approval
+  app.get('/o/:token', (req, res) => {
+    const html = trackingPage(db, String(req.params.token));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">Order not found.</p>');
+  });
+  app.get('/look/:token', (req, res) => {
+    const html = fashion.lookPage(db, String(req.params.token));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">This preview is no longer available.</p>');
+  });
+  app.get('/look/:token/image', (req, res) => {
+    const img = fashion.lookImage(db, String(req.params.token));
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (!img) return res.status(404).end();
+    res.type(img.type).send(img.data);
+  });
+  app.post('/look/:token', (req, res, next) => {
+    try {
+      res.json(fashion.decideLook(db, String(req.params.token), fashion.decisionSchema.parse(req.body)));
+    } catch (e) {
+      next(e);
+    }
   });
   app.post('/s/:token/order', (req, res, next) => {
     try {
@@ -431,6 +457,31 @@ export function createApp(db: Db) {
   }));
   app.post('/ai/parse-entry', aiRoute(async (req) => ai.parseEntry(db, T(req), z.object({ text: z.string().trim().min(3).max(500) }).parse(req.body).text)));
 
+  // AI fashion previews and customer photos (server only: images and keys never sync to phones)
+  app.get('/tailor/ai/status', (req, res) => {
+    const p = saas.planState(db, T(req));
+    res.json({ available: fashion.imagesAvailable(db) && p.limits.aiPerMonth > 0, setUp: fashion.imagesAvailable(db), allowance: p.limits.aiPerMonth, used: p.usage.aiThisMonth, message: fashion.imagesAvailable(db) ? '' : fashion.NOT_SET_UP });
+  });
+  const designer = (req: Request) => {
+    if (!can(req, 'clients.manage')) throw new HttpError(403, 'You do not have permission to do this.');
+  };
+  app.post('/tailor/ai/model', aiRoute(async (req) => (designer(req), fashion.modelPreview(db, req.auth, fashion.previewSchema.parse(req.body)))));
+  app.post('/tailor/ai/tryon', aiRoute(async (req) => (designer(req), fashion.tryOnPreview(db, req.auth, fashion.tryOnSchema.parse(req.body)))));
+  app.get('/tailor/previews', (req, res) => res.json(fashion.listPreviews(db, T(req), { designId: String(req.query.designId ?? ''), orderId: String(req.query.orderId ?? ''), clientId: String(req.query.clientId ?? '') })));
+  app.get('/tailor/previews/:id', (req, res) => res.json({ ...fashion.getPreview(db, T(req), String(req.params.id)), image: fashion.previewImage(db, T(req), String(req.params.id)) }));
+  app.delete('/tailor/previews/:id', (req, res) => {
+    designer(req);
+    fashion.deletePreview(db, req.auth, String(req.params.id));
+    res.status(204).end();
+  });
+  app.get('/tailor/photos', (req, res) => res.json(fashion.listCustomerPhotos(db, T(req), String(req.query.clientId ?? ''))));
+  app.post('/tailor/photos', (req, res) => (designer(req), res.status(201).json(fashion.addCustomerPhoto(db, req.auth, fashion.photoSchema.parse(req.body)))));
+  app.delete('/tailor/photos/:id', (req, res) => {
+    designer(req);
+    fashion.deleteCustomerPhoto(db, req.auth, String(req.params.id));
+    res.status(204).end();
+  });
+
   // ------------------------------------------------------------ server-only: plan & usage, platform admin
 
   app.get('/plan', (req, res) => res.json({ ...saas.planState(db, T(req)), request: saas.openRequest(db, T(req)), sales: process.env.SALES_CONTACT ?? '' }));
@@ -483,6 +534,14 @@ export function createApp(db: Db) {
   app.put('/platform/ai', (req, res) => {
     const email = platformOnly(req);
     res.json(ai.saveConfig(db, email, ai.aiConfigSchema.parse(req.body)));
+  });
+  app.get('/platform/ai-images', (req, res) => {
+    platformOnly(req);
+    res.json(fashion.publicImageConfig(db));
+  });
+  app.put('/platform/ai-images', (req, res) => {
+    const email = platformOnly(req);
+    res.json(fashion.saveImageConfig(db, email, fashion.imageConfigSchema.parse(req.body)));
   });
   app.post('/platform/ai/test', (req, res, next) => {
     try {

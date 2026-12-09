@@ -61,11 +61,16 @@ export const SYNC_TABLES = [
   'feedback',
   'stock_transfer',
   'counter',
+  'measurement_profile',
+  'measurement_version',
+  'stitch_order',
+  'stitch_status',
+  'design',
 ] as const;
 type SyncTable = (typeof SYNC_TABLES)[number];
 
 /** Large columns left out of the snapshot; phones fetch them when online. */
-const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'], attendance: ['photo_in', 'photo_out'] };
+const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'], attendance: ['photo_in', 'photo_out'], stitch_order: ['photos'], design: ['image'] };
 
 export interface Snapshot {
   seq: number;
