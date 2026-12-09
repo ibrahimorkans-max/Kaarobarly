@@ -8,6 +8,8 @@ import { useTheme } from '@/lib/app-context';
 import { softInset, softShadow, useNavStyle } from './styles-kit';
 import { useWide } from './responsive';
 import { GRADIENT, usePressScale, type IconName } from './ui';
+import { useWorkspace } from '@/lib/workspace';
+import { primaryAction } from './type-home';
 
 /** Icons for each tab: [outline, filled]. */
 const ICONS: Record<string, [IconName, IconName]> = {
@@ -19,15 +21,20 @@ const ICONS: Record<string, [IconName, IconName]> = {
   more: ['menu-outline', 'menu'],
 };
 
-function Fab({ size, raised, disabled, ring, label }: { size: number; raised: boolean; disabled: boolean; ring: string; label: string }) {
+function Fab({ size, raised, disabled, ring }: { size: number; raised: boolean; disabled: boolean; ring: string }) {
   const press = usePressScale(0.88);
+  const { ws, on } = useWorkspace();
+  // the big + does the main job of this kind of business: a stitching order, a table, a sale or an invoice
+  const main = primaryAction(ws.businessType, on);
+  const label = main.label;
+  const off = main.href === '/invoice/new' && disabled;
   return (
-    <Animated.View style={{ transform: [{ scale: press.scale }], marginTop: raised ? -26 : 0, opacity: disabled ? 0.4 : 1 }}>
+    <Animated.View style={{ transform: [{ scale: press.scale }], marginTop: raised ? -26 : 0, opacity: off ? 0.4 : 1 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        disabled={disabled}
-        onPress={() => router.push('/invoice/new')}
+        disabled={off}
+        onPress={() => router.push(main.href as never)}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: raised ? 4 : 0, borderColor: ring, backgroundColor: GRADIENT[1], boxShadow: '0 6px 16px rgba(18,87,230,0.35)' } as any}>
@@ -65,7 +72,7 @@ function PhoneTabBar({ state, descriptors, emitter, navigateToTab, canCreate }: 
     if (route.name === 'create') {
       return (
         <View key={route.key} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Fab size={style === 'classic' ? 60 : 50} raised={style === 'classic'} disabled={!canCreate} ring={t.card} label={options.title ?? 'Create'} />
+          <Fab size={style === 'classic' ? 60 : 50} raised={style === 'classic'} disabled={!canCreate} ring={t.card} />
         </View>
       );
     }

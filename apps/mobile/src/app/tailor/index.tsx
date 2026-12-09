@@ -17,8 +17,18 @@ interface Dash {
   workers: { id: string; name: string; role: string; open: number }[];
 }
 
-/** The tailor's day at a glance: what is due, what is ready, who is working on what. */
+/** The tailoring page. */
 export default function TailorHome() {
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: 'Tailoring' }} />
+      <TailorDashboard />
+    </Screen>
+  );
+}
+
+/** The tailor's day at a glance: what is due, what is ready, who is working on what. Also the Home of a tailor business. */
+export function TailorDashboard() {
   const th = useTheme();
   const wide = useWide();
   const d = useApi<Dash>('/tailor/dashboard');
@@ -44,8 +54,7 @@ export default function TailorHome() {
   ];
 
   return (
-    <Screen onRefresh={d.reload}>
-      <Stack.Screen options={{ title: 'Tailoring' }} />
+    <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {actions.map((a) => (
           <Btn key={a.href} small kind={a.href === '/tailor/order' ? 'primary' : 'secondary'} icon={a.icon} title={a.title} onPress={() => router.push(a.href as any)} />
@@ -113,6 +122,6 @@ export default function TailorHome() {
           </>
         )}
       </Loader>
-    </Screen>
+    </>
   );
 }

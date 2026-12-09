@@ -5,6 +5,8 @@ import { DashboardView, StylePreview } from '@/components/dashboard-styles';
 import { NavStylePicker } from '@/components/nav-style-picker';
 import { reportDashboardStyle } from '@/components/styles-kit';
 import { LogoMark } from '@/components/logo';
+import { TypeShortcuts } from '@/components/type-home';
+import { TailorDashboard } from '@/app/tailor/index';
 import { Chips, IconBtn, Loader, Row, Screen, Select, Sheet, Txt, addDays, todayStr } from '@/components/ui';
 import { api, qs, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
@@ -48,7 +50,7 @@ export default function Home() {
   const styleKey = selectedId || 'all';
   const style: DashboardStyle = overrides[styleKey] ?? business?.dashboardStyle ?? d?.dashboardStyle ?? 'classic';
   useEffect(() => reportDashboardStyle(style), [style]);
-  const { ws, loaded: wsLoaded } = useWorkspace();
+  const { ws, loaded: wsLoaded, on } = useWorkspace();
   useEffect(() => {
     if (wsLoaded && !ws.configured && can('businesses.manage') && !setupOffered) {
       setupOffered = true;
@@ -101,6 +103,9 @@ export default function Home() {
           <IconBtn icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
         </Row>
       </Row>
+
+      {ws.configured && ws.businessType === 'tailor' && on('tailoring') ? <TailorDashboard /> : <TypeShortcuts />}
+      {ws.configured && ws.businessType === 'tailor' && on('tailoring') && <Txt v="h">Money overview</Txt>}
 
       {multi && (
         <Select

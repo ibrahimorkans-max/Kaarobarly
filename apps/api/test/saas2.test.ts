@@ -40,7 +40,14 @@ async function call(token: string, method: string, path: string, body?: unknown,
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+test('only the SaaS owner sees the developer tools', async () => {
+  const shop = (await call('', 'POST', '/auth/register', { businessName: 'Plain Shop', name: 'Owner', email: 'plain@test.dev', password: 'test-pass-123' })).body.accessToken as string;
+  assert.equal((await call(shop, 'GET', '/developer/keys')).status, 403);
+  assert.equal((await call(shop, 'POST', '/developer/webhooks', { url: 'https://example.com/h', events: ['invoice.finalize'] })).status, 403);
+});
+
 test('API keys act with their role; webhooks are signed and follow chosen events', async () => {
+  process.env.PLATFORM_ADMINS = 'sa1@test.dev';
   const token = (await call('', 'POST', '/auth/register', { businessName: 'Api Co', name: 'Owner', email: 'sa1@test.dev', password: 'test-pass-123' })).body.accessToken as string;
   const businessId = (await call(token, 'GET', '/businesses')).body[0].id;
   const k = await call(token, 'POST', '/developer/keys', { name: 'Website', role: 'accountant' });

@@ -2,9 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Share, View } from 'react-native';
-import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, Loader, Row, Screen, Section, Sheet, Txt, confirm, dt } from '@/components/ui';
+import { Badge, Btn, Card, Chips, Empty, Field, IconBtn, Loader, Notice, Row, Screen, Section, Sheet, Txt, confirm, dt } from '@/components/ui';
 import { API_URL, api, useApi } from '@/lib/api';
-import { useTheme, useToast } from '@/lib/app-context';
+import { useAuth, useTheme, useToast } from '@/lib/app-context';
 
 interface Key {
   id: string;
@@ -38,6 +38,18 @@ const EVENTS: [string, string][] = [
 
 /** API keys for other software, and webhooks that tell it when things happen. Owner only, online only. */
 export default function DeveloperScreen() {
+  const { user } = useAuth();
+  return user?.isPlatformAdmin ? (
+    <DeveloperTools />
+  ) : (
+    <Screen>
+      <Stack.Screen options={{ title: 'Developers' }} />
+      <Notice>Developer tools are only for the Tijar team.</Notice>
+    </Screen>
+  );
+}
+
+function DeveloperTools() {
   const th = useTheme();
   const toast = useToast();
   const keys = useApi<Key[]>('/developer/keys');

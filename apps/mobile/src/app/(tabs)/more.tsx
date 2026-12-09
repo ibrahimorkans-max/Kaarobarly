@@ -45,7 +45,7 @@ export default function More() {
         {can('reports.view') && <MenuRow icon="pulse-outline" title="Activity" sub="Who did what, and when" onPress={() => router.push('/activity')} />}
         <MenuRow icon="notifications-outline" title="Notifications" sub="Payments, orders and alerts on your phone" onPress={() => router.push('/notifications')} />
         <MenuRow icon="print-outline" title="Printers" sub="Bluetooth receipt, kitchen and label printers" onPress={() => router.push('/printers')} />
-        {user?.role === 'owner' && <MenuRow icon="code-slash-outline" title="Developers" sub="API keys and webhooks for other software" onPress={() => router.push('/developer')} />}
+        {user?.isPlatformAdmin && <MenuRow icon="code-slash-outline" title="Developers" sub="API keys and webhooks for other software" onPress={() => router.push('/developer')} />}
         {can('users.manage') && <MenuRow icon="people-circle-outline" title="Team" sub="Who can sign in, and what each person may do" onPress={() => router.push('/team')} />}
       </Section>
       <Section title="Accounts">

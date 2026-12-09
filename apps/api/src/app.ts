@@ -552,8 +552,10 @@ export function createApp(db: Db) {
     ai.testConnection(db, T(req)).then((reply) => res.json({ reply }), next);
   });
   // developers: API keys and webhooks (owner only, server only)
+  // API keys and webhooks are for the people running Tijar only, not for every shop owner
   const devOwnerOnly = (req: Request) => {
     if (req.auth.role !== 'owner') throw new HttpError(403, 'Only the owner can manage API keys and webhooks.');
+    platformOnly(req);
   };
   app.get('/developer/keys', (req, res) => (devOwnerOnly(req), res.json(saas2.listApiKeys(db, T(req)))));
   app.post('/developer/keys', (req, res) => (devOwnerOnly(req), res.status(201).json(saas2.createApiKey(db, req.auth, saas2.apiKeySchema.parse(req.body)))));
