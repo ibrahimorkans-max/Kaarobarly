@@ -34,6 +34,7 @@ import {
   type TailorSettings,
 } from '@/lib/shared';
 import { orderMessage, orderSlipHtml, sendWhatsApp, statusBadge, trackUrl } from '@/lib/tailor';
+import { cardSlipHtml } from '@/lib/tailor-card';
 
 const METHODS: PaymentMethod[] = ['cash', 'easypaisa', 'jazzcash', 'bank_transfer', 'card', 'other'];
 const MSG_LABELS: Record<TailorMessage, string> = { confirmation: 'Booking', measurement: 'Measurements saved', payment: 'Payment received', progress: 'Progress', reminder: 'Reminder', ready: 'Ready', approval: 'Design approval' };
@@ -218,6 +219,8 @@ export default function StitchOrderScreen() {
     }
   }
   const slip = () => (o ? orderSlipHtml(o, biz.data?.[0] ?? null, profiles.data ?? [], designs.data ?? [], custom) : '');
+  const card = () =>
+    o ? cardSlipHtml(o, biz.data?.find((x) => x.id === o.businessId) ?? biz.data?.[0] ?? null, { theme: settings.data?.cardTheme ?? 'noir', tagline: settings.data?.cardTagline ?? '', custom }) : '';
 
   // ---------------------------------------------------------------- the form
   if (f) {
@@ -460,6 +463,8 @@ export default function StitchOrderScreen() {
 
             <Section title="More">
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Btn small icon="card-outline" title="Print card slip" onPress={() => printDoc(card(), 'A4').catch((e) => toast(e.message, 'error'))} />
+                <Btn small kind="secondary" icon="share-outline" title="Card PDF" onPress={() => sharePdf(card(), 'A4', `Card ${o.number}`).catch((e) => toast(e.message, 'error'))} />
                 <Btn small kind="secondary" icon="print-outline" title="Print slip" onPress={() => printDoc(slip(), 'A5').catch((e) => toast(e.message, 'error'))} />
                 <Btn small kind="secondary" icon="share-outline" title="PDF" onPress={() => sharePdf(slip(), 'A5', `Order ${o.number}`).catch((e) => toast(e.message, 'error'))} />
                 <Btn small kind="secondary" icon="qr-code-outline" title="Tracking QR" onPress={() => setQr(true)} />

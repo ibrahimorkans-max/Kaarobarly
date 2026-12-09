@@ -54,8 +54,10 @@ export const tailorSettingsSchema = z.object({
   garments: z.array(garmentTemplateSchema).max(60).default([]),
   unit: z.enum(['in', 'cm']).default('in'),
   deliveryDays: z.number().int().min(0).max(120).default(7),
+  cardTheme: z.enum(['noir', 'emerald', 'rose', 'royal', 'maroon']).default('noir'),
+  cardTagline: z.string().trim().max(60).default(''),
 });
-export const tailorSettings = (db: Db, tenantId: string): TailorSettings => getSetting(db, tenantId, 'tailor', DEFAULT_TAILOR);
+export const tailorSettings = (db: Db, tenantId: string): TailorSettings => ({ ...DEFAULT_TAILOR, ...getSetting(db, tenantId, 'tailor', DEFAULT_TAILOR) });
 export function saveTailorSettings(db: Db, auth: AuthContext, body: z.infer<typeof tailorSettingsSchema>): TailorSettings {
   const keys = new Set<string>();
   for (const g of body.garments) {

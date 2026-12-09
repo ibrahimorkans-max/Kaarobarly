@@ -2,11 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
-import { Btn, Card, Row, Screen, Section, Txt, type IconName } from '@/components/ui';
+import { ModuleChips } from '@/components/module-chips';
+import { Badge, Btn, Card, Row, Screen, Section, Txt, type IconName } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { setWorkspace, useWorkspace } from '@/lib/workspace';
-import { BUSINESS_TYPES, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, workspaceFromPreset, type BusinessType, type Workspace } from '@/lib/shared';
+import { BUSINESS_TYPES, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, presetModules, workspaceFromPreset, type BusinessType, type Workspace } from '@/lib/shared';
 
 /** First-run wizard (and "change business type"): pick a type, review modules, save. */
 export default function Setup() {
@@ -43,7 +44,7 @@ export default function Setup() {
     try {
       const saved = await api<Workspace>('/workspace', { method: 'PUT', body: { businessType: ws.businessType, modules: ws.modules, terms: ws.terms, customFields: ws.customFields, itemTypes: ws.itemTypes } });
       setWorkspace(saved);
-      toast('Tijar is set up for your business');
+      toast(manage ? 'Modules saved' : 'Tijar is set up for your business');
       if (router.canGoBack()) router.back();
       else router.replace('/');
     } catch (e: any) {
@@ -53,7 +54,10 @@ export default function Setup() {
     }
   }
 
-  if (step === 1 || !draft)
+  // once the type is chosen, this screen is just its modules and wording: no need to set up again
+  const manage = current.configured && current.businessType !== 'other';
+  const d = draft ?? (manage ? current : null);
+  if (!d || (step === 1 && !manage))
     return (
       <Screen>
         <View style={{ gap: 4 }}>
@@ -84,6 +88,7 @@ export default function Setup() {
                 <Ionicons name={p.icon as IconName} size={26} color={t.primary} />
                 <Txt style={{ fontWeight: '700' }}>{p.name}</Txt>
                 <Txt v="small">{p.hint}</Txt>
+                <ModuleChips type={type} max={7} active={selected} />
               </Pressable>
             );
           })}
@@ -92,30 +97,43 @@ export default function Setup() {
       </Screen>
     );
 
-  const p = PRESETS[draft.businessType];
+  const p = PRESETS[d.businessType];
+  const comes = presetModules(d.businessType);
+  const differs = MODULES.some((m) => !MODULE_INFO[m].core && d.modules[m] !== comes.includes(m));
+  const setMod = (m: (typeof MODULES)[number], v: boolean) => setDraft({ ...d, modules: { ...d.modules, [m]: v } });
   return (
     <Screen>
-      <View style={{ gap: 4 }}>
-        <Txt v="title">{p.name}</Txt>
-        <Txt v="sub">Check the modules you need. Invoices and payments are always on.</Txt>
-      </View>
+      <Row gap={12}>
+        <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: t.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={p.icon as IconName} size={28} color={t.primary} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Txt v="title">{p.name}</Txt>
+          <Txt v="sub">{manage ? 'Your business is set up. Switch modules on or off here; nothing else to fill in again.' : 'Check the modules you need. Invoices and payments are always on.'}</Txt>
+        </View>
+      </Row>
+      <Card style={{ gap: 8 }}>
+        <Txt style={{ fontWeight: '700' }}>Comes with {p.name}</Txt>
+        <ModuleChips type={d.businessType} active />
+        {differs && (
+          <Btn kind="secondary" icon="refresh" title={`Use the ${p.name} modules`} onPress={() => setDraft({ ...d, modules: workspaceFromPreset(d.businessType).modules })} />
+        )}
+      </Card>
       <Section title="Modules">
         <Card>
           {MODULES.map((m) => {
             const info = MODULE_INFO[m];
             return (
               <Row key={m} style={{ paddingVertical: 8, justifyContent: 'space-between' }}>
-                <Ionicons name={info.icon as IconName} size={20} color={t.sub} />
+                <Ionicons name={info.icon as IconName} size={20} color={d.modules[m] ? t.primary : t.sub} />
                 <View style={{ flex: 1, gap: 1 }}>
-                  <Txt style={{ fontWeight: '600' }}>{info.name}</Txt>
+                  <Row gap={6} style={{ flexWrap: 'wrap' }}>
+                    <Txt style={{ fontWeight: '600' }}>{info.name}</Txt>
+                    {comes.includes(m) && <Badge status="paid" label="Included" />}
+                  </Row>
                   <Txt v="small">{info.hint}</Txt>
                 </View>
-                <Switch
-                  accessibilityLabel={info.name}
-                  value={draft.modules[m]}
-                  disabled={!!info.core}
-                  onValueChange={(v) => setDraft({ ...draft, modules: { ...draft.modules, [m]: v } })}
-                />
+                <Switch accessibilityLabel={info.name} value={d.modules[m]} disabled={!!info.core} onValueChange={(v) => setMod(m, v)} />
               </Row>
             );
           })}
@@ -126,7 +144,7 @@ export default function Setup() {
           {TERM_PAIRS.map((pair) => (
             <Row key={pair.one} style={{ justifyContent: 'space-between', paddingVertical: 4 }}>
               <Txt v="sub">{pair.label}</Txt>
-              <Txt style={{ fontWeight: '600' }}>{draft.terms[pair.many]}</Txt>
+              <Txt style={{ fontWeight: '600' }}>{d.terms[pair.many]}</Txt>
             </Row>
           ))}
           <Txt v="small" style={{ marginTop: 6 }}>
@@ -134,17 +152,21 @@ export default function Setup() {
           </Txt>
         </Card>
       </Section>
-      {draft.customFields.length > 0 && (
+      {!manage && d.customFields.length > 0 && (
         <Section title="Extra fields added">
           <Card>
-            <Txt v="sub">{draft.customFields.map((f) => f.label).join(' · ')}</Txt>
+            <Txt v="sub">{d.customFields.map((f) => f.label).join(' · ')}</Txt>
           </Card>
         </Section>
       )}
-      <Row gap={10}>
-        <Btn style={{ flex: 1 }} kind="secondary" title="Back" onPress={() => setStep(1)} />
-        <Btn style={{ flex: 2 }} icon="checkmark" title="Finish setup" onPress={() => save(draft)} loading={busy} />
-      </Row>
+      {manage ? (
+        <Btn icon="checkmark" title="Save modules" onPress={() => save(d)} loading={busy} disabled={!draft} />
+      ) : (
+        <Row gap={10}>
+          <Btn style={{ flex: 1 }} kind="secondary" title="Back" onPress={() => setStep(1)} />
+          <Btn style={{ flex: 2 }} icon="checkmark" title="Finish setup" onPress={() => save(d)} loading={busy} />
+        </Row>
+      )}
     </Screen>
   );
 }

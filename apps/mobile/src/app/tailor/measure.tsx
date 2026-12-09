@@ -2,6 +2,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
+import { Body3D } from '@/components/body-3d';
 import { BodyDiagram } from '@/components/body-diagram';
 import { useWide } from '@/components/responsive';
 import { Btn, Card, Chips, Field, IconBtn, Loader, Notice, Row, Screen, Section, Select, Sheet, Txt, confirm, fd } from '@/components/ui';
@@ -69,6 +70,7 @@ export default function MeasureScreen() {
   const [f, setF] = useState<Form | null>(null);
   const [group, setGroup] = useState<GarmentGroup | 'custom'>('men');
   const [view, setView] = useState<BodyView>('front');
+  const [flat, setFlat] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [voice, setVoice] = useState<{ text: string; listening: boolean; stop?: () => void } | null>(null);
@@ -256,8 +258,16 @@ export default function MeasureScreen() {
     <View style={{ gap: 8 }}>
       {viewsWithLines.length > 0 ? (
         <>
-          <Chips value={view} onChange={setView} options={viewsWithLines.map((v) => ({ value: v, label: VIEW_LABEL[v] }))} />
-          <BodyDiagram view={view} fields={diagramFields} values={values} unit={f.unit} selected={sel} warn={unusual.map((u) => u.key)} onSelect={pick} height={wide ? 560 : 440} />
+          <Row gap={8} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <Chips value={view} onChange={setView} options={(flat ? viewsWithLines : BODY_VIEWS).map((v) => ({ value: v, label: VIEW_LABEL[v] }))} />
+            <Chips value={flat ? 'flat' : '3d'} onChange={(v) => setFlat(v === 'flat')} options={[{ value: '3d', label: '3D' }, { value: 'flat', label: 'Flat' }]} />
+          </Row>
+          {flat ? (
+            <BodyDiagram view={view} fields={diagramFields} values={values} unit={f.unit} selected={sel} warn={unusual.map((u) => u.key)} onSelect={pick} height={wide ? 560 : 440} />
+          ) : (
+            <Body3D view={view} fields={diagramFields} values={values} unit={f.unit} selected={sel} warn={unusual.map((u) => u.key)} onSelect={pick} height={wide ? 600 : 480} />
+          )}
+          {!flat && <Txt v="small">Drag to turn the body, scroll or pinch to zoom. Tap a line or label to enter that measurement.</Txt>}
         </>
       ) : (
         <Notice>This template uses your own measurement names, so it has no body diagram. Fill them in the list.</Notice>

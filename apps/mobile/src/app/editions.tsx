@@ -5,6 +5,7 @@ import { TypeSwitcher } from '@/components/type-switcher';
 import { Badge, Btn, Card, Chips, Field, Loader, Notice, Row, Screen, Section, Txt, confirm, type IconName } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
+import { ModuleChips } from '@/components/module-chips';
 import { BUSINESS_TYPES, PRESETS, typeLocked, type BusinessType, type TypeRequest, type TypeRequestKind } from '@/lib/shared';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -128,6 +129,7 @@ export default function EditionsScreen() {
                       <Ionicons name={p.icon as IconName} size={20} color={on ? th.primary : th.sub} />
                       <Txt style={{ fontWeight: '800' }}>{p.name}</Txt>
                       <Txt v="small">{openFor(t) ? 'Already asked' : kind === 'add' ? (price ? `+ ${rs(price)} / month` : 'Price on request') : p.hint}</Txt>
+                      <ModuleChips type={t} max={on ? undefined : 4} active={on} />
                     </Pressable>
                   );
                 })}

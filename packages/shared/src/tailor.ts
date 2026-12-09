@@ -270,8 +270,23 @@ export interface TailorSettings {
   unit: MeasureUnit;
   /** days from order to delivery when none is chosen */
   deliveryDays: number;
+  /** colours of the printed business-card slip */
+  cardTheme: CardTheme;
+  /** a short line under the shop name on the card, e.g. "Perfect fit, every time" */
+  cardTagline: string;
 }
-export const DEFAULT_TAILOR: TailorSettings = { garments: [], unit: 'in', deliveryDays: 7 };
+export const DEFAULT_TAILOR: TailorSettings = { garments: [], unit: 'in', deliveryDays: 7, cardTheme: 'noir', cardTagline: 'Perfect fit, every time' };
+
+/** Looks for the business-card slip: the dark front (bg1 → bg2), its ink and accent, the tape colour and the back's accent. */
+export const CARD_THEMES = {
+  noir: { name: 'Black & gold', bg1: '#141414', bg2: '#2E2A24', ink: '#F6F0E1', accent: '#D4AF37', tape: '#E9C46A', deep: '#8A6D1D' },
+  emerald: { name: 'Emerald', bg1: '#053B30', bg2: '#0F766E', ink: '#ECFDF5', accent: '#F4D58D', tape: '#F4D58D', deep: '#0F766E' },
+  rose: { name: 'Rose boutique', bg1: '#6B1238', bg2: '#BE185D', ink: '#FFF1F2', accent: '#FBCFE8', tape: '#F9A8D4', deep: '#BE185D' },
+  royal: { name: 'Royal blue', bg1: '#1E1B4B', bg2: '#3730A3', ink: '#EEF2FF', accent: '#FCD34D', tape: '#FCD34D', deep: '#3730A3' },
+  maroon: { name: 'Wedding maroon', bg1: '#3B0A0A', bg2: '#7F1D1D', ink: '#FEF3C7', accent: '#F59E0B', tape: '#FBBF24', deep: '#7F1D1D' },
+} as const;
+export type CardTheme = keyof typeof CARD_THEMES;
+export const CARD_THEME_KEYS = Object.keys(CARD_THEMES) as CardTheme[];
 
 export interface StitchOrder {
   id: string;

@@ -133,7 +133,7 @@ export function BodyDiagram({ view, fields, values, unit, selected, warn, onSele
                 <Ellipse cx={l.x1} cy={l.y1} rx={on ? 5 : 3.5} ry={on ? 5 : 3.5} fill={color} />
                 <Ellipse cx={l.x2} cy={l.y2} rx={on ? 5 : 3.5} ry={on ? 5 : 3.5} fill={color} />
                 {on && <Rect x={anchor === 'start' ? lx - 4 : lx - tw - 4} y={ly - fs - 1} width={tw + 8} height={fs + 7} rx={5} fill={th.card} opacity={0.92} />}
-                <SvgText x={lx} y={ly} fontSize={fs} fontWeight={on ? '700' : '600'} fill={color} textAnchor={anchor}>
+                <SvgText x={lx} y={ly} fontFamily={Platform.OS === 'web' ? 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' : undefined} fontSize={fs} fontWeight={on ? '700' : '600'} fill={color} textAnchor={anchor}>
                   {label}
                 </SvgText>
               </G>

@@ -3,11 +3,12 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { MenuRow } from '@/components/rows';
-import { Btn, Card, Field, IconBtn, Row, Screen, Section, Txt, type IconName } from '@/components/ui';
+import { ModuleChips } from '@/components/module-chips';
+import { Badge, Btn, Card, Field, IconBtn, Row, Screen, Section, Txt, type IconName } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { setWorkspace, useWorkspace } from '@/lib/workspace';
-import { DEFAULT_TERMS, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, typeLocked, type Workspace } from '@/lib/shared';
+import { DEFAULT_TERMS, MODULES, MODULE_INFO, PRESETS, TERM_PAIRS, presetModules, typeLocked, workspaceFromPreset, type Workspace } from '@/lib/shared';
 
 /** Business setup: modules, wording and item types. */
 export default function WorkspaceScreen() {
@@ -22,6 +23,8 @@ export default function WorkspaceScreen() {
   useEffect(() => setDraft(ws), [ws]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(ws);
+  const comes = ws.configured ? presetModules(ws.businessType) : [];
+  const differs = comes.length > 0 && MODULES.some((m) => !MODULE_INFO[m].core && draft.modules[m] !== comes.includes(m));
 
   async function save() {
     setBusy(true);
@@ -60,14 +63,25 @@ export default function WorkspaceScreen() {
       <MenuRow icon="list-outline" title="Custom fields" sub={`${ws.customFields.length} extra field${ws.customFields.length === 1 ? '' : 's'} on your records`} onPress={() => router.push('/custom-fields')} />
 
       <Section title="Modules">
+        {comes.length > 0 && (
+          <Card style={{ gap: 8 }}>
+            <Txt style={{ fontWeight: '700' }}>Comes with {PRESETS[ws.businessType].name}</Txt>
+            <ModuleChips type={ws.businessType} active />
+            <Txt v="small">These switch on by themselves for this business type, including when you switch between types. No need to set up again.</Txt>
+            {canEdit && differs && <Btn small kind="secondary" icon="refresh" title={`Use the ${PRESETS[ws.businessType].name} modules`} onPress={() => setDraft({ ...draft, modules: workspaceFromPreset(ws.businessType).modules })} />}
+          </Card>
+        )}
         <Card>
           {MODULES.map((m) => {
             const info = MODULE_INFO[m];
             return (
               <Row key={m} style={{ paddingVertical: 8 }}>
-                <Ionicons name={info.icon as IconName} size={20} color={t.sub} />
+                <Ionicons name={info.icon as IconName} size={20} color={draft.modules[m] ? t.primary : t.sub} />
                 <View style={{ flex: 1, gap: 1 }}>
-                  <Txt style={{ fontWeight: '600' }}>{info.name}</Txt>
+                  <Row gap={6} style={{ flexWrap: 'wrap' }}>
+                    <Txt style={{ fontWeight: '600' }}>{info.name}</Txt>
+                    {comes.includes(m) && <Badge status="paid" label="Included" />}
+                  </Row>
                   <Txt v="small">{info.hint}</Txt>
                 </View>
                 <Switch accessibilityLabel={info.name} value={draft.modules[m]} disabled={!canEdit || !!info.core} onValueChange={(v) => setDraft({ ...draft, modules: { ...draft.modules, [m]: v } })} />

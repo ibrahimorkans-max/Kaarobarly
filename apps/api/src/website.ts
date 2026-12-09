@@ -92,6 +92,7 @@ export const DEFAULT_SITE: SiteContent = {
     { name: 'Services', text: 'Salons, clinics, repairs and appointments' },
     { name: 'Manufacturing', text: 'Raw material, recipes and finished goods' },
     { name: 'Freelancers', text: 'Projects, quotes and recurring invoices' },
+    { name: 'Tailors & boutiques', text: '3D measurement studio, stitching orders and AI design previews' },
   ],
   steps: [
     { title: 'Create your account', text: 'Sign up in a minute with email or WhatsApp. No card needed.' },

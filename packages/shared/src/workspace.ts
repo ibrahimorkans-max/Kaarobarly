@@ -59,6 +59,14 @@ export const MODULE_INFO: Record<ModuleKey, { name: string; hint: string; icon: 
   reports: { name: 'Reports', hint: 'Profit & loss, cash flow, PDF and Excel', icon: 'bar-chart-outline' },
 };
 
+/** Short module names for chips and lists. */
+export const MODULE_SHORT: Record<ModuleKey, string> = {
+  pos: 'POS', restaurant: 'Restaurant', appointments: 'Appointments', tailoring: 'Tailoring', loyalty: 'Loyalty', onlineShop: 'Online shop',
+  invoices: 'Invoices', quotations: 'Quotations', recurring: 'Recurring', installments: 'Installments', payments: 'Payments',
+  purchases: 'Purchases', inventory: 'Stock', finance: 'Money in/out', accounts: 'Cash & bank', cheques: 'Cheques', loans: 'Loans',
+  budgets: 'Budgets', dayClose: 'Day close', payroll: 'Payroll', expenseClaims: 'Expense claims', multiCurrency: 'Currencies', reports: 'Reports',
+};
+
 // ---------------------------------------------------------------- wording
 
 export const TERM_KEYS = ['client', 'clients', 'item', 'items', 'invoice', 'invoices', 'quotation', 'quotations', 'purchase', 'purchases', 'supplier', 'suppliers'] as const;
@@ -226,7 +234,7 @@ export const PRESETS: Record<BusinessType, Preset> = {
     name: 'Restaurant / food',
     hint: 'Restaurants, cafés, bakeries, caterers',
     icon: 'restaurant-outline',
-    modules: ['pos', 'restaurant', 'loyalty', 'onlineShop', 'invoices', 'payments', 'purchases', 'inventory', 'finance', 'accounts', 'reports', 'dayClose', 'budgets'],
+    modules: ['pos', 'restaurant', 'loyalty', 'onlineShop', 'invoices', 'payments', 'purchases', 'inventory', 'finance', 'accounts', 'reports', 'dayClose', 'budgets', 'payroll'],
     terms: { client: 'Customer', clients: 'Customers', item: 'Dish', items: 'Menu', invoice: 'Bill', invoices: 'Bills' },
     itemTypes: ['Dish', 'Drink', 'Deal'],
     fields: [field('invoice', 'Table no.', 'text', [], true), field('invoice', 'Order type', 'select', ['Dine-in', 'Takeaway', 'Delivery'], true)],
@@ -235,7 +243,7 @@ export const PRESETS: Record<BusinessType, Preset> = {
     name: 'Clinic / healthcare',
     hint: 'Clinics, doctors, dentists, labs',
     icon: 'medkit-outline',
-    modules: ['appointments', 'pos', 'invoices', 'payments', 'installments', 'purchases', 'finance', 'accounts', 'reports'],
+    modules: ['appointments', 'pos', 'invoices', 'payments', 'installments', 'purchases', 'inventory', 'finance', 'accounts', 'reports', 'dayClose', 'payroll'],
     terms: { client: 'Patient', clients: 'Patients', item: 'Treatment', items: 'Treatments', invoice: 'Bill', invoices: 'Bills' },
     itemTypes: ['Consultation', 'Procedure', 'Test', 'Medicine'],
     fields: [field('client', 'MR number'), field('client', 'Date of birth', 'date'), field('client', 'Gender', 'select', ['Male', 'Female', 'Other']), field('invoice', 'Doctor', 'text', [], true)],
@@ -253,7 +261,7 @@ export const PRESETS: Record<BusinessType, Preset> = {
     name: 'Transport / logistics',
     hint: 'Goods transport, couriers, rent-a-car',
     icon: 'bus-outline',
-    modules: [...BASIC, 'recurring', 'purchases'],
+    modules: [...BASIC, 'recurring', 'purchases', 'cheques', 'loans'],
     terms: { item: 'Trip', items: 'Trips & charges' },
     itemTypes: ['Trip', 'Loading', 'Other charge'],
     fields: [field('invoice', 'Vehicle no.', 'text', [], true), field('invoice', 'Bilty / GR no.', 'text', [], true), field('invoice', 'Route', 'text', [], true)],
@@ -262,7 +270,7 @@ export const PRESETS: Record<BusinessType, Preset> = {
     name: 'School / academy',
     hint: 'Schools, tuition centres, training',
     icon: 'school-outline',
-    modules: ['invoices', 'payments', 'recurring', 'installments', 'finance', 'accounts', 'reports'],
+    modules: ['invoices', 'payments', 'recurring', 'installments', 'finance', 'accounts', 'reports', 'payroll', 'budgets'],
     terms: { client: 'Student', clients: 'Students', item: 'Fee', items: 'Fee heads', invoice: 'Fee voucher', invoices: 'Fee vouchers' },
     itemTypes: ['Tuition', 'Admission', 'Exam', 'Transport'],
     fields: [field('client', 'Class', 'text'), field('client', 'Roll no.'), field('client', 'Guardian name'), field('invoice', 'Fee month', 'text', [], true)],
@@ -271,7 +279,7 @@ export const PRESETS: Record<BusinessType, Preset> = {
     name: 'Rentals / property',
     hint: 'Property rent, equipment hire, hostels',
     icon: 'home-outline',
-    modules: ['invoices', 'payments', 'recurring', 'installments', 'finance', 'accounts', 'reports'],
+    modules: ['invoices', 'payments', 'recurring', 'installments', 'finance', 'accounts', 'reports', 'cheques'],
     terms: { client: 'Tenant', clients: 'Tenants', item: 'Charge', items: 'Charges' },
     itemTypes: ['Rent', 'Utility', 'Maintenance'],
     fields: [field('client', 'Unit / room no.'), field('client', 'Lease end', 'date'), field('invoice', 'Rent month', 'text', [], true)],
@@ -287,9 +295,9 @@ export const PRESETS: Record<BusinessType, Preset> = {
   },
   tailor: {
     name: 'Tailor / boutique',
-    hint: 'Tailors, boutiques, stitching shops, designers',
+    hint: 'Tailors and boutiques: 3D measurements, stitching orders, AI designs',
     icon: 'cut-outline',
-    modules: ['tailoring', 'invoices', 'payments', 'inventory', 'purchases', 'finance', 'accounts', 'reports', 'payroll', 'dayClose'],
+    modules: ['tailoring', 'appointments', 'invoices', 'payments', 'inventory', 'purchases', 'finance', 'accounts', 'reports', 'payroll', 'dayClose', 'loyalty'],
     terms: { client: 'Customer', clients: 'Customers', item: 'Stitching', items: 'Stitching & fabric' },
     itemTypes: ['Stitching', 'Fabric', 'Accessory'],
     fields: [field('client', 'Measurement no.'), field('invoice', 'Stitch order no.', 'text', [], true)],
@@ -360,6 +368,12 @@ export function defaultWorkspace(): Workspace {
     types: [],
     editions: {},
   };
+}
+
+/** The modules a business type comes with, in menu order (invoices and payments are always on too). */
+export function presetModules(type: BusinessType): ModuleKey[] {
+  const p = PRESETS[type].modules;
+  return MODULES.filter((m) => p.includes(m) && !MODULE_INFO[m].core);
 }
 
 /** A complete workspace for a business type (wizard result before the owner tweaks it). */

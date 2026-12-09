@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { api } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
-import { PRESETS, type BusinessType, type Workspace } from '@/lib/shared';
+import { MODULES, MODULE_INFO, PRESETS, workspaceFromPreset, type BusinessType, type Workspace } from '@/lib/shared';
 import { setWorkspace, useWorkspace } from '@/lib/workspace';
+import { ModuleChips } from './module-chips';
 import { Sheet, Txt, type IconName } from './ui';
 
 /**
@@ -92,9 +93,10 @@ export function TypeSwitcher({ compact }: { compact?: boolean }) {
                   backgroundColor: on || pressed ? th.primarySoft : th.card,
                 })}>
                 <Ionicons name={p.icon as IconName} size={22} color={on ? th.primary : th.sub} />
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, gap: 4 }}>
                   <Txt style={{ fontWeight: '800' }}>{p.name}</Txt>
-                  <Txt v="small">{on ? 'In use now' : 'Its own modules, wording and fields'}</Txt>
+                  <Txt v="small">{on ? 'In use now' : 'Switch: its modules turn on by themselves'}</Txt>
+                  <ModuleChips modules={MODULES.filter((m) => !MODULE_INFO[m].core && (on ? ws.modules[m] : (ws.editions[type]?.modules ?? workspaceFromPreset(type).modules)[m]))} max={6} active={on} />
                 </View>
                 {busy === type ? <ActivityIndicator color={th.primary} /> : on ? <Ionicons name="checkmark-circle" size={22} color={th.primary} /> : null}
               </Pressable>
