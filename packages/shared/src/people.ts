@@ -96,7 +96,7 @@ export interface ExpenseClaim {
 
 /** One thing waiting for a manager's decision. */
 export interface ApprovalItem {
-  kind: 'purchase_request' | 'expense_claim' | 'payroll' | 'recurring_draft';
+  kind: 'purchase_request' | 'expense_claim' | 'payroll' | 'recurring_draft' | 'press';
   id: string;
   title: string;
   sub: string;

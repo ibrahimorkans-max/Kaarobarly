@@ -66,11 +66,32 @@ export const SYNC_TABLES = [
   'stitch_order',
   'stitch_status',
   'design',
+  'press_product',
+  'press_product_price',
+  'press_inquiry',
+  'press_quote',
+  'press_offer',
+  'press_order',
+  'press_job',
+  'press_step',
+  'press_file',
+  'press_art',
+  'press_plate',
+  'press_vendor',
+  'press_vendor_rate',
+  'press_ask',
+  'press_vendor_order',
+  'press_qc',
+  'press_cost',
+  'press_challan',
+  'press_approval',
+  'press_log',
+  'press_invoice',
 ] as const;
 type SyncTable = (typeof SYNC_TABLES)[number];
 
 /** Large columns left out of the snapshot; phones fetch them when online. */
-const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'], attendance: ['photo_in', 'photo_out'], stitch_order: ['photos'], design: ['image'] };
+const HEAVY: Partial<Record<SyncTable, string[]>> = { payment: ['proof'], finance_entry: ['attachment'], purchase: ['attachment'], expense_claim: ['receipt'], attendance: ['photo_in', 'photo_out'], stitch_order: ['photos'], design: ['image'], press_file: ['image'] };
 
 export interface Snapshot {
   seq: number;
@@ -88,10 +109,12 @@ export function bumpSeq(db: BaseDb, tenantId: string) {
   db.run('update tenant set sync_seq = sync_seq + 1 where id = ?', tenantId);
 }
 
-export function snapshot(db: BaseDb, tenantId: string): Snapshot {
+/** `view` trims rows for people who may not see prices or costs; null leaves the row out. */
+export function snapshot(db: BaseDb, tenantId: string, view?: (table: string, r: Row) => Row | null): Snapshot {
   const tables: Record<string, Row[]> = {};
   for (const t of SYNC_TABLES) {
-    const rows = t === 'tenant' ? db.all('select * from tenant where id = ?', tenantId) : db.all(`select * from ${t} where tenant_id = ?`, tenantId);
+    const all = t === 'tenant' ? db.all('select * from tenant where id = ?', tenantId) : db.all(`select * from ${t} where tenant_id = ?`, tenantId);
+    const rows = view ? all.map((r) => view(t, r)).filter((r): r is Row => !!r) : all;
     const heavy = HEAVY[t] ?? [];
     tables[t] = heavy.length ? rows.map((r) => ({ ...r, ...Object.fromEntries(heavy.map((c) => [c, ''])) })) : rows;
   }

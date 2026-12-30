@@ -6,7 +6,7 @@ import { useTheme } from '@/lib/app-context';
 import type { ApprovalItem } from '@/lib/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-const ICON: Record<ApprovalItem['kind'], IconName> = { purchase_request: 'hand-left-outline', expense_claim: 'receipt-outline', payroll: 'calculator-outline', recurring_draft: 'repeat-outline' };
+const ICON: Record<ApprovalItem['kind'], IconName> = { purchase_request: 'hand-left-outline', expense_claim: 'receipt-outline', payroll: 'calculator-outline', recurring_draft: 'repeat-outline', press: 'print-outline' };
 
 /** Everything waiting for your decision, in one list. */
 export default function Approvals() {
@@ -16,6 +16,7 @@ export default function Approvals() {
     if (a.kind === 'purchase_request') router.push({ pathname: '/request/[id]', params: { id: a.id } });
     else if (a.kind === 'payroll') router.push({ pathname: '/payroll/[id]', params: { id: a.id } });
     else if (a.kind === 'recurring_draft') router.push({ pathname: '/invoice/[id]', params: { id: a.id } });
+    else if (a.kind === 'press') router.push('/press/approvals');
     else router.push('/claims');
   };
   return (

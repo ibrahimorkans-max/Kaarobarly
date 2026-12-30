@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useId, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
-import { tr } from '@/lib/i18n';
+import { LANGS, setLang, tr, useLang } from '@/lib/i18n';
 
 /** The friendly illustration style of the sign-in pages: soft mint, Tijar green accent, a waving character. */
 export const AUTH = {
@@ -116,12 +116,15 @@ export function AuthShell({ pose, title, subtitle, children, back = true, footer
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: AUTH.bg }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: insets.top + 6, paddingBottom: insets.bottom + 24, paddingHorizontal: 22, alignItems: 'center' }}>
         <View style={{ width: '100%', maxWidth: 460 }}>
-          <View style={{ height: 40, justifyContent: 'center' }}>
-            {back && (
+          <View style={{ height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            {back ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/login'))} hitSlop={12} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="arrow-back" size={24} color={AUTH.text} />
               </Pressable>
+            ) : (
+              <View />
             )}
+            <LangButton />
           </View>
           <View style={{ alignItems: 'center' }}>
             <AuthArt pose={pose} size={196} />
@@ -133,6 +136,42 @@ export function AuthShell({ pose, title, subtitle, children, back = true, footer
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** Language picker on the sign-in pages, so the app can be read before signing in. */
+function LangButton() {
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const cur = LANGS.find((l) => l.code === lang) ?? LANGS[0];
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="App language" onPress={() => setOpen(true)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, backgroundColor: AUTH.card }}>
+        <Ionicons name="language-outline" size={17} color={AUTH.accent} />
+        <Text style={{ color: AUTH.text, fontWeight: '700', fontSize: 13.5 }}>{cur.native}</Text>
+        <Ionicons name="chevron-down" size={14} color={AUTH.sub} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable onPress={() => setOpen(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <View style={{ width: '100%', maxWidth: 340, backgroundColor: AUTH.card, borderRadius: 18, padding: 8 }}>
+            {LANGS.map((l) => (
+              <Pressable
+                key={l.code}
+                accessibilityRole="button"
+                accessibilityState={{ selected: l.code === lang }}
+                onPress={() => (setOpen(false), setLang(l.code))}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, paddingHorizontal: 14, borderRadius: 12, backgroundColor: l.code === lang ? AUTH.bg : pressed ? '#F3F4F6' : 'transparent' })}>
+                <View>
+                  <Text style={{ color: AUTH.text, fontWeight: '700', fontSize: 16 }}>{l.native}</Text>
+                  {l.native !== l.name && <Text style={{ color: AUTH.sub, fontSize: 12.5 }}>{l.name}</Text>}
+                </View>
+                {l.code === lang && <Ionicons name="checkmark-circle" size={20} color={AUTH.accent} />}
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 

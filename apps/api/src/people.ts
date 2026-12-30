@@ -7,6 +7,7 @@ import { assertDayOpen } from './daylock';
 import { INVOICE_SELECT, ownedRow } from './domain';
 import { commissionFor, payableDays } from './people2';
 import { HttpError, can, type AuthContext } from './perm';
+import { approvalItems } from './press';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const text = (max = 500) => z.string().trim().max(max).default('');
@@ -413,5 +414,6 @@ export function approvals(db: Db, auth: AuthContext): ApprovalItem[] {
       out.push({ kind: 'recurring_draft', id: r.id, title: 'Recurring invoice to approve', sub: r.client_name, amount: r.total, date: r.issue_date, byName: 'Schedule' });
     }
   }
+  out.push(...approvalItems(db, auth));
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }

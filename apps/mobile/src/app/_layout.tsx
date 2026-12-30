@@ -107,6 +107,26 @@ function Navigation() {
           <Stack.Screen name="restaurant/order" options={{ title: 'Order' }} />
           <Stack.Screen name="restaurant/kitchen" options={{ title: 'Kitchen' }} />
           <Stack.Screen name="appointments" options={{ title: 'Appointments' }} />
+          <Stack.Screen name="press/index" options={{ title: 'Printing press' }} />
+          <Stack.Screen name="press/jobs" options={{ title: 'Print jobs' }} />
+          <Stack.Screen name="press/job" options={{ title: 'Print job' }} />
+          <Stack.Screen name="press/orders" options={{ title: 'Print orders' }} />
+          <Stack.Screen name="press/order" options={{ title: 'Print order' }} />
+          <Stack.Screen name="press/new" options={{ title: 'New print order' }} />
+          <Stack.Screen name="press/products" options={{ title: 'Products & prices' }} />
+          <Stack.Screen name="press/product" options={{ title: 'Product' }} />
+          <Stack.Screen name="press/estimate" options={{ title: 'Estimate a job' }} />
+          <Stack.Screen name="press/quotes" options={{ title: 'Quotations' }} />
+          <Stack.Screen name="press/quote" options={{ title: 'Quotation' }} />
+          <Stack.Screen name="press/vendors" options={{ title: 'Vendors' }} />
+          <Stack.Screen name="press/vendor-orders" options={{ title: 'Vendor orders' }} />
+          <Stack.Screen name="press/vendor-order" options={{ title: 'Vendor order' }} />
+          <Stack.Screen name="press/schedule" options={{ title: 'Work plan' }} />
+          <Stack.Screen name="press/challans" options={{ title: 'Deliveries' }} />
+          <Stack.Screen name="press/plates" options={{ title: 'Plates & dies' }} />
+          <Stack.Screen name="press/approvals" options={{ title: 'Press approvals' }} />
+          <Stack.Screen name="press/reports" options={{ title: 'Press reports' }} />
+          <Stack.Screen name="press/settings" options={{ title: 'Press settings' }} />
           <Stack.Screen name="tailor/index" options={{ title: 'Tailoring' }} />
           <Stack.Screen name="tailor/measure" options={{ title: 'Measurement Studio' }} />
           <Stack.Screen name="tailor/book" options={{ title: 'Measurement book' }} />

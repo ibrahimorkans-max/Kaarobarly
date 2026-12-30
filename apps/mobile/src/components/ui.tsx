@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -25,8 +24,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ToastView, useTheme, type Theme } from '@/lib/app-context';
-import { tr } from '@/lib/i18n';
+import { tr, trNode } from '@/lib/i18n';
 import { WIDE_BREAK, WIDE_CONTENT, useWide } from './responsive';
+import { TijarLoader, TijarSpinner } from './tijar-loader';
 import { formatMoney, type InvoiceDisplayStatus } from '@/lib/shared';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -71,11 +71,13 @@ export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.is
 
 /** Yes/no confirmation that works on devices and in a browser. */
 export function confirm(title: string, message: string, okLabel = 'Confirm'): Promise<boolean> {
+  title = tr(title);
+  message = tr(message);
   if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm(`${title}\n\n${message}`));
   return new Promise((resolve) =>
     Alert.alert(title, message, [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-      { text: okLabel, onPress: () => resolve(true) },
+      { text: tr('Cancel'), style: 'cancel', onPress: () => resolve(false) },
+      { text: tr(okLabel), onPress: () => resolve(true) },
     ]),
   );
 }
@@ -93,10 +95,14 @@ const variants: Record<Variant, TextStyle> = {
   label: { fontSize: 13, fontWeight: '600' },
 };
 
-export function Txt({ v = 'body', color, style, ...rest }: ComponentProps<typeof Text> & { v?: Variant; color?: string }) {
+export function Txt({ v = 'body', color, style, children, ...rest }: ComponentProps<typeof Text> & { v?: Variant; color?: string }) {
   const t = useTheme();
   const muted = v === 'sub' || v === 'small' || v === 'label';
-  return <Text {...rest} style={[variants[v], { color: color ?? (muted ? t.sub : t.text) }, style]} />;
+  return (
+    <Text {...rest} style={[variants[v], { color: color ?? (muted ? t.sub : t.text) }, style]}>
+      {trNode(children)}
+    </Text>
+  );
 }
 
 // ---------------------------------------------------------------- layout
@@ -375,7 +381,7 @@ export function Btn({
         onPressOut={press.onPressOut}
         style={[styles.btn, small && styles.btnSmall, { backgroundColor: primary ? GRADIENT[1] : bg, overflow: 'hidden' }]}>
         {primary && <LinearGradient colors={GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />}
-        {loading ? <ActivityIndicator color={ink} /> : icon ? <Ionicons name={icon} size={small ? 16 : 19} color={ink} /> : null}
+        {loading ? <TijarSpinner size={19} color={ink} /> : icon ? <Ionicons name={icon} size={small ? 16 : 19} color={ink} /> : null}
         <Text style={{ color: ink, fontSize: small ? 14 : 16, fontWeight: '700' }} numberOfLines={1}>
           {tr(title)}
         </Text>
@@ -444,6 +450,7 @@ export function Field({
           inputMode={money ? 'decimal' : rest.inputMode}
           selectTextOnFocus={money}
           {...rest}
+          placeholder={tr(rest.placeholder)}
           onFocus={(e) => {
             setFocus(true);
             reveal();
@@ -513,7 +520,7 @@ export function DateField({ label, value, onChange, quick, error }: { label: str
         <Row style={{ flexWrap: 'wrap' }}>
           {quick.map((q) => (
             <Pressable key={q.label} accessibilityRole="button" onPress={() => onChange(q.value)} style={[styles.quick, { backgroundColor: value === q.value ? t.primarySoft : t.neutralSoft }]}>
-              <Text style={{ color: value === q.value ? t.primary : t.text, fontSize: 13, fontWeight: '600' }}>{q.label}</Text>
+              <Text style={{ color: value === q.value ? t.primary : t.text, fontSize: 13, fontWeight: '600' }}>{tr(q.label)}</Text>
             </Pressable>
           ))}
         </Row>
@@ -617,10 +624,10 @@ export function SearchBar({ value, onChange, placeholder }: { value: string; onC
     <Row style={[styles.search, { backgroundColor: t.card, borderColor: t.border }]}>
       <Ionicons name="search" size={18} color={t.sub} />
       <TextInput
-        accessibilityLabel={placeholder}
+        accessibilityLabel={tr(placeholder)}
         value={value}
         onChangeText={onChange}
-        placeholder={placeholder}
+        placeholder={tr(placeholder)}
         placeholderTextColor={t.sub}
         autoCorrect={false}
         autoCapitalize="none"
@@ -682,7 +689,7 @@ export function Select<T>({
         onPress={() => setOpen(true)}
         style={[styles.input, styles.selectBox, { backgroundColor: t.input, borderColor: error ? t.danger : t.border }]}>
         <Text style={{ color: value ? t.text : t.sub, fontSize: 16, flex: 1 }} numberOfLines={1}>
-          {value || placeholder}
+          {value ? tr(value) : tr(placeholder)}
         </Text>
         <Ionicons name="chevron-down" size={18} color={t.sub} />
       </Pressable>
@@ -695,7 +702,7 @@ export function Select<T>({
         <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Close" />
         <View style={[styles.sheet, { backgroundColor: t.bg, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Txt v="h">{label}</Txt>
+            <Txt v="h">{tr(label)}</Txt>
             <IconBtn icon="close" label="Close" onPress={close} />
           </Row>
           <SearchBar value={q} onChange={setQ} placeholder="Search" />
@@ -703,7 +710,7 @@ export function Select<T>({
             <Btn
               kind="secondary"
               icon="add"
-              title={q.trim() ? `${addLabel ?? 'Add'} "${q.trim()}"` : (addLabel ?? 'Add new')}
+              title={q.trim() ? `${tr(addLabel ?? 'Add')} "${q.trim()}"` : tr(addLabel ?? 'Add new')}
               onPress={() => {
                 const typed = q.trim();
                 close();
@@ -812,7 +819,7 @@ export function Badge({ status, label }: { status: string; label?: string }) {
   const [bg, fg] = tone(t, s.tone);
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
-      <Text style={{ color: fg, fontSize: 12, fontWeight: '700' }}>{label ?? s.label}</Text>
+      <Text style={{ color: fg, fontSize: 12, fontWeight: '700' }}>{tr(label ?? s.label)}</Text>
     </View>
   );
 }
@@ -835,7 +842,7 @@ export function Notice({ kind = 'info', children }: { kind?: 'info' | 'warn' | '
   const [bg, fg] = tone(t, kind);
   return (
     <View style={[styles.notice, { backgroundColor: bg }]}>
-      <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{children}</Text>
+      <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{trNode(children)}</Text>
     </View>
   );
 }
@@ -844,7 +851,7 @@ export function Loading() {
   const t = useTheme();
   return (
     <View style={{ padding: 40, alignItems: 'center' }}>
-      <ActivityIndicator size="large" color={t.primary} />
+      <TijarLoader size={64} onDark={t.dark} />
     </View>
   );
 }

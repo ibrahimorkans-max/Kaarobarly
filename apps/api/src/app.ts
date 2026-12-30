@@ -41,11 +41,15 @@ import * as retail from './retail';
 import { errorResponse } from './perm';
 import { type ReportFilter } from './reports';
 import { registerRoutes, upsert } from './routes';
+import { proofPage, publicProof, publicProofSchema, snapshotRow } from './press';
 import { applyOps, bumpSeq, pushSchema, snapshot, syncSeq } from './sync';
 
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
 
+
+/** permissions that change what a phone's copy may contain */
+const PRESS_VIEW = ['invoices.view', 'pos.sell', 'press.operate', 'press.costs', 'press.vendors'] as const;
 
 export function createApp(db: Db) {
   const app = express();
@@ -139,6 +143,20 @@ export function createApp(db: Db) {
     const html = portalInvoice(db, String(req.params.token), String(req.params.id));
     res.setHeader('Cache-Control', 'no-store');
     res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">Not found.</p>');
+  });
+
+  // Printing press: the customer opens a proof and answers it, without an account
+  app.get('/proof/:token', (req, res) => {
+    const html = proofPage(db, String(req.params.token));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(html ? 200 : 404).type('html').send(html ?? '<p style="font-family:sans-serif">This link has expired. Ask the shop for a new one.</p>');
+  });
+  app.post('/proof/:token', (req, res, next) => {
+    try {
+      res.json(publicProof(db, String(req.params.token), publicProofSchema.parse(req.body)));
+    } catch (e) {
+      next(e);
+    }
   });
 
   // Public website: the page, its files, its content and the contact form
@@ -752,11 +770,13 @@ export function createApp(db: Db) {
 
   app.get('/sync/pull', (req, res) => {
     const seq = syncSeq(db, T(req));
-    const tag = `"${T(req)}:${seq}"`;
+    // what a person may see is part of the tag, so a changed role gets a fresh copy
+    const view = PRESS_VIEW.map((p) => (can(req, p) ? 1 : 0)).join('');
+    const tag = `"${T(req)}:${seq}:${view}"`;
     if (req.headers['if-none-match'] === tag) return void res.status(304).end();
     res.setHeader('ETag', tag);
     res.setHeader('Access-Control-Expose-Headers', 'ETag');
-    res.json(snapshot(db, T(req)));
+    res.json(snapshot(db, T(req), (table, row) => snapshotRow(req.auth, table, row)));
   });
   app.post('/sync/push', (req, res) => {
     const { ops } = pushSchema.parse(req.body);

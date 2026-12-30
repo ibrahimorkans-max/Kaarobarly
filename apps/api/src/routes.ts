@@ -29,6 +29,8 @@ import * as prop from './proposals';
 import * as retail from './retail';
 import * as restaurant from './restaurant';
 import * as tailor from './tailor';
+import { floorGuard } from './press';
+import { registerPressRoutes } from './press-routes';
 import * as cust from './customers';
 import { buildReport, type ReportFilter } from './reports';
 
@@ -65,7 +67,8 @@ export function upsert(db: Db, table: 'business' | 'client' | 'service', tenantI
  * them on Express; the phone registers the same code on MiniApp to work offline.
  * All handlers are synchronous and use only the portable database interface.
  */
-export function registerRoutes(app: AppLike, db: Db) {
+export function registerRoutes(router: AppLike, db: Db) {
+  const app = floorGuard(router);
   const T = (req: Req) => req.auth.tenantId;
   const page = (req: Req) => ({
     limit: Math.min(Math.max(Number(req.query.limit) || 30, 1), 100),
@@ -538,6 +541,8 @@ export function registerRoutes(app: AppLike, db: Db) {
     tailor.deleteDesign(db, req.auth, String(req.params.id));
     res.json({ ok: true });
   });
+
+  registerPressRoutes(app, db);
 
   // ------------------------------------------------------------ attendance, targets, cashier performance
 

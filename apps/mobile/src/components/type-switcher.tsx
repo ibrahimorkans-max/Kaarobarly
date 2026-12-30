@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { api } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { MODULES, MODULE_INFO, PRESETS, workspaceFromPreset, type BusinessType, type Workspace } from '@/lib/shared';
 import { setWorkspace, useWorkspace } from '@/lib/workspace';
 import { ModuleChips } from './module-chips';
 import { Sheet, Txt, type IconName } from './ui';
+import { TijarSpinner } from './tijar-loader';
 
 /**
  * The business type in use, and a switch to the account's other types (each keeps its own
@@ -98,7 +99,7 @@ export function TypeSwitcher({ compact }: { compact?: boolean }) {
                   <Txt v="small">{on ? 'In use now' : 'Switch: its modules turn on by themselves'}</Txt>
                   <ModuleChips modules={MODULES.filter((m) => !MODULE_INFO[m].core && (on ? ws.modules[m] : (ws.editions[type]?.modules ?? workspaceFromPreset(type).modules)[m]))} max={6} active={on} />
                 </View>
-                {busy === type ? <ActivityIndicator color={th.primary} /> : on ? <Ionicons name="checkmark-circle" size={22} color={th.primary} /> : null}
+                {busy === type ? <TijarSpinner size={22} color={th.primary} /> : on ? <Ionicons name="checkmark-circle" size={22} color={th.primary} /> : null}
               </Pressable>
             );
           })}

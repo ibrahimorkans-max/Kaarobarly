@@ -476,6 +476,99 @@ create table if not exists label_template (
 create table if not exists alert_dismissal (
   tenant_id text not null references tenant, key text not null, dismissed_at text not null, primary key (tenant_id, key)
 );
+create table if not exists press_product (
+  id text primary key, tenant_id text not null references tenant, name text not null, category text not null default '', status text not null default 'draft', config text not null default '{}', ver integer not null default 1, created_at text not null, updated_at text not null
+);
+create index if not exists press_product_ix0 on press_product (tenant_id, status);
+create table if not exists press_product_price (
+  id text primary key, tenant_id text not null references tenant, product_id text not null, valid_from text not null, variant text not null default '', customer_type text not null default '', client_id text, min_qty integer not null default 0, min_price integer not null default 0, slabs text not null default '[]', seq integer not null default 0, by_name text not null default '', created_at text not null
+);
+create index if not exists press_product_price_ix0 on press_product_price (product_id);
+create table if not exists press_inquiry (
+  id text primary key, tenant_id text not null references tenant, client_id text, name text not null default '', phone text not null default '', source text not null default '', items text not null default '[]', salesperson text not null default '', follow_up text not null default '', status text not null default 'open', lost_reason text not null default '', notes text not null default '', file_id text, created_at text not null
+);
+create index if not exists press_inquiry_ix0 on press_inquiry (tenant_id, status);
+create table if not exists press_quote (
+  id text primary key, tenant_id text not null references tenant, root_id text not null, number text not null, revision integer not null default 1, client_id text not null, business_id text not null, inquiry_id text, items text not null default '[]', discount integer not null default 0, tax_bp integer not null default 0, valid_until text not null, terms text not null default '', notes text not null default '', status text not null default 'draft', lost_reason text not null default '', approved integer not null default 0, date text not null, ver integer not null default 1, by_name text not null default '', created_at text not null
+);
+create index if not exists press_quote_ix0 on press_quote (tenant_id, status);
+create index if not exists press_quote_ix1 on press_quote (root_id);
+create table if not exists press_offer (
+  id text primary key, tenant_id text not null references tenant, ref_type text not null, ref_id text not null, round integer not null, side text not null, amount integer not null, person text not null default '', channel text not null default '', note text not null default '', by_name text not null default '', created_at text not null
+);
+create index if not exists press_offer_ix0 on press_offer (ref_type, ref_id);
+create table if not exists press_order (
+  id text primary key, tenant_id text not null references tenant, number text not null, client_id text not null, business_id text not null, quote_id text, status text not null default 'open', pending_why text not null default '[]', due_at text not null, priority text not null default 'normal', po_no text not null default '', acceptance text not null default '', charges text not null default '[]', discount integer not null default 0, tax_bp integer not null default 0, notes text not null default '', released integer not null default 0, cancel_reason text not null default '', client_request_id text, ver integer not null default 1, by_name text not null default '', created_at text not null
+);
+create index if not exists press_order_ix0 on press_order (tenant_id, status);
+create index if not exists press_order_ix1 on press_order (client_id);
+create index if not exists press_order_ix2 on press_order (quote_id);
+create unique index if not exists press_order_req on press_order (tenant_id, client_request_id) where client_request_id is not null;
+create table if not exists press_job (
+  id text primary key, tenant_id text not null references tenant, order_id text not null, client_id text not null, number text not null, product_id text, title text not null, qty integer not null, spec text not null default '{}', basis text not null default 'lump', rate integer not null default 0, amount integer not null default 0, extras text not null default '[]', price_open integer not null default 0, est_cost integer not null default 0, cost_lines text not null default '[]', status text not null default 'confirmed', held_from text not null default '', hold_since text not null default '', hold_minutes integer not null default 0, parent_id text, passed integer not null default 0, packed integer not null default 0, packs integer not null default 0, shelf text not null default '', short_choice text not null default '', redo integer not null default 0, redo_at text not null default '', past_machine integer not null default 0, paper_ready integer not null default 0, plates_ready integer not null default 0, ver integer not null default 1, created_at text not null, updated_at text not null
+);
+create index if not exists press_job_ix0 on press_job (tenant_id, status);
+create index if not exists press_job_ix1 on press_job (order_id);
+create index if not exists press_job_ix2 on press_job (parent_id);
+create table if not exists press_step (
+  id text primary key, tenant_id text not null references tenant, job_id text not null, seq integer not null, process text not null, done_by text not null default 'shop', machine_id text, supplier_id text, worker_id text, planned_date text not null default '', shift text not null default '', unit text not null default 'pc', note text not null default '', status text not null default 'pending', qty_in integer not null default 0, good integer not null default 0, waste integer not null default 0, minutes integer not null default 0, started_at text not null default '', finished_at text not null default '', run_since text not null default '', by_id text not null default ''
+);
+create index if not exists press_step_ix0 on press_step (job_id);
+create table if not exists press_file (
+  id text primary key, tenant_id text not null references tenant, image text not null default '', created_at text not null
+);
+create table if not exists press_art (
+  id text primary key, tenant_id text not null references tenant, job_id text not null, version integer not null, name text not null, file_id text, link text not null default '', note text not null default '', final integer not null default 0, token text not null, sent_at text not null default '', decision text not null default '', decided_by text not null default '', decided_at text not null default '', evidence text not null default '', by_name text not null default '', created_at text not null
+);
+create index if not exists press_art_ix0 on press_art (job_id);
+create index if not exists press_art_ix1 on press_art (token);
+create table if not exists press_plate (
+  id text primary key, tenant_id text not null references tenant, kind text not null default 'plate', label text not null, job_id text, size text not null default '', colour text not null default '', side text not null default '', location text not null default '', condition text not null default '', made_by text not null default 'shop', remade_reason text not null default '', cost integer not null default 0, last_used text not null default '', created_at text not null
+);
+create index if not exists press_plate_ix0 on press_plate (job_id);
+create table if not exists press_vendor (
+  supplier_id text primary key, tenant_id text not null references tenant, services text not null default '[]', area text not null default '', machines text not null default '', turnaround integer not null default 0, client_id text
+);
+create table if not exists press_vendor_rate (
+  id text primary key, tenant_id text not null references tenant, supplier_id text not null, process text not null, unit text not null, rate integer not null, units integer not null default 1000, min_charge integer not null default 0, includes text not null default '[]', valid_from text not null, note text not null default '', seq integer not null default 0, created_at text not null
+);
+create index if not exists press_vendor_rate_ix0 on press_vendor_rate (tenant_id, supplier_id, process);
+create table if not exists press_ask (
+  id text primary key, tenant_id text not null references tenant, job_id text not null, supplier_id text not null, work text not null, includes text not null default '[]', transport integer not null default 0, ready_by text not null default '', created_at text not null
+);
+create index if not exists press_ask_ix0 on press_ask (job_id);
+create table if not exists press_vendor_order (
+  id text primary key, tenant_id text not null references tenant, number text not null, job_id text not null, step_ids text not null default '[]', work text not null, supplier_id text not null, qty integer not null, unit text not null, rate integer not null, units integer not null default 1000, min_charge integer not null default 0, includes text not null default '[]', paper_by text not null default 'vendor', return_due text not null, allowed_waste integer not null default 0, instructions text not null default '', status text not null default 'draft', received integer not null default 0, rejected integer not null default 0, receipts text not null default '[]', done_at text not null default '', pay_extra integer not null default 0, extras integer not null default 0, deductions integer not null default 0, deduction_note text not null default '', advance integer not null default 0, advance_entry text, advance_method text, purchase_id text, created_at text not null
+);
+create index if not exists press_vendor_order_ix0 on press_vendor_order (tenant_id, status);
+create index if not exists press_vendor_order_ix1 on press_vendor_order (job_id);
+create index if not exists press_vendor_order_ix2 on press_vendor_order (supplier_id);
+create table if not exists press_qc (
+  id text primary key, tenant_id text not null references tenant, job_id text not null, checked integer not null, passed integer not null, rejected integer not null, checklist text not null default '{}', defects text not null default '', step text not null default '', file_id text, by_name text not null default '', created_at text not null
+);
+create index if not exists press_qc_ix0 on press_qc (job_id);
+create table if not exists press_cost (
+  id text primary key, tenant_id text not null references tenant, job_id text not null, kind text not null, label text not null default '', amount integer not null, entry_id text, by_name text not null default '', created_at text not null
+);
+create index if not exists press_cost_ix0 on press_cost (job_id);
+create table if not exists press_challan (
+  id text primary key, tenant_id text not null references tenant, number text not null, kind text not null, order_id text, vendor_order_id text, party text not null default '', phone text not null default '', lines text not null default '[]', address text not null default '', method text not null default '', vehicle text not null default '', tracking text not null default '', freight integer not null default 0, status text not null default 'prepared', receiver text not null default '', receiver_phone text not null default '', received_at text not null default '', proof_id text, cash integer not null default 0, note text not null default '', created_at text not null
+);
+create index if not exists press_challan_ix0 on press_challan (order_id);
+create index if not exists press_challan_ix1 on press_challan (tenant_id, status);
+create table if not exists press_approval (
+  id text primary key, tenant_id text not null references tenant, kind text not null, ref_id text not null, order_id text, title text not null, why text not null default '[]', amount integer not null default 0, reason text not null default '', owner_only integer not null default 0, payload text not null default '{}', status text not null default 'open', asked_by text not null, asked_by_name text not null default '', decided_by_name text not null default '', decided_at text not null default '', note text not null default '', created_at text not null
+);
+create index if not exists press_approval_ix0 on press_approval (tenant_id, status);
+create table if not exists press_log (
+  id text primary key, tenant_id text not null references tenant, job_id text, order_id text, kind text not null, from_st text not null default '', to_st text not null default '', note text not null default '', data text not null default '{}', by_id text not null default '', by_name text not null default '', created_at text not null
+);
+create index if not exists press_log_ix0 on press_log (job_id);
+create index if not exists press_log_ix1 on press_log (tenant_id, kind);
+create table if not exists press_invoice (
+  id text primary key, tenant_id text not null references tenant, invoice_id text not null, order_id text not null, amount integer not null, lines text not null default '[]', discount integer not null default 0, charges text not null default '[]', created_at text not null
+);
+create index if not exists press_invoice_ix0 on press_invoice (order_id);
 `;
 
 /** Columns added after the first release, applied to older databases on start. */
@@ -690,6 +783,9 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['client', 'tags', "text not null default '[]'"],
   ['stock_move', 'branch_id', 'text'],
   ['client', 'business_type', "text not null default ''"],
+  ['payment', 'press_order_id', 'text'],
+  ['cheque', 'press_order_id', 'text'],
+  ['cheque', 'press_request_id', 'text'],
 ];
 
 export abstract class BaseDb {

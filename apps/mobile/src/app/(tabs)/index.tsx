@@ -6,11 +6,13 @@ import { NavStylePicker } from '@/components/nav-style-picker';
 import { reportDashboardStyle } from '@/components/styles-kit';
 import { LogoMark } from '@/components/logo';
 import { TypeShortcuts } from '@/components/type-home';
+import { PressDashboard } from '@/app/press/index';
 import { TailorDashboard } from '@/app/tailor/index';
 import { Chips, IconBtn, Loader, Row, Screen, Select, Sheet, Txt, addDays, todayStr } from '@/components/ui';
 import { api, qs, useApi } from '@/lib/api';
 import { useAuth, useTheme, useToast } from '@/lib/app-context';
 import { DASHBOARD_STYLES, DASHBOARD_STYLE_LABELS, type BusinessProfile, type DashboardStyle, type DashboardSummary, type Invoice } from '@/lib/shared';
+import { floorLogin } from '@/lib/press';
 import { local } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -32,6 +34,7 @@ export default function Home() {
   const t = useTheme();
   const toast = useToast();
   const { user, can } = useAuth();
+  const floor = floorLogin(can);
   const businesses = useApi<BusinessProfile[]>('/businesses');
   const multi = (businesses.data?.length ?? 0) > 1;
   // one business: always that business. Several: start with the combined view.
@@ -44,8 +47,8 @@ export default function Home() {
     local.get<Record<string, DashboardStyle>>(STYLE_KEY).then((v) => v && setOverrides(v));
   }, []);
 
-  const { data: d, loading, error, reload, refreshing } = useApi<DashboardSummary>(businesses.data ? `/dashboard${qs({ businessId: selectedId, ...rangeDates(range) })}` : null);
-  const pending = useApi<Invoice[]>('/recurring-pending');
+  const { data: d, loading, error, reload, refreshing } = useApi<DashboardSummary>(businesses.data && !floor ? `/dashboard${qs({ businessId: selectedId, ...rangeDates(range) })}` : null);
+  const pending = useApi<Invoice[]>(floor ? null : '/recurring-pending');
   const business = businesses.data?.find((b) => b.id === selectedId);
   const styleKey = selectedId || 'all';
   const style: DashboardStyle = overrides[styleKey] ?? business?.dashboardStyle ?? d?.dashboardStyle ?? 'classic';
@@ -80,9 +83,24 @@ export default function Home() {
     local.set(STYLE_KEY, next);
   }
 
+  const pressHome = ws.configured && ws.businessType === 'press' && on('press');
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const title = business ? business.tradingName || business.legalName : multi ? 'All businesses' : (user?.tenantName ?? '');
+
+  // press operators, riders and storekeepers see their work and no money
+  if (floor)
+    return (
+      <Screen>
+        <Txt v="small">
+          {greeting}, {user?.name.split(' ')[0]}
+        </Txt>
+        <Txt v="big" numberOfLines={1}>
+          {title}
+        </Txt>
+        <PressDashboard />
+      </Screen>
+    );
 
   return (
     <Screen onRefresh={() => (reload(), pending.reload())} refreshing={refreshing}>
@@ -104,8 +122,8 @@ export default function Home() {
         </Row>
       </Row>
 
-      {ws.configured && ws.businessType === 'tailor' && on('tailoring') ? <TailorDashboard /> : <TypeShortcuts />}
-      {ws.configured && ws.businessType === 'tailor' && on('tailoring') && <Txt v="h">Money overview</Txt>}
+      {ws.configured && ws.businessType === 'tailor' && on('tailoring') ? <TailorDashboard /> : pressHome ? <PressDashboard /> : <TypeShortcuts />}
+      {(pressHome || (ws.configured && ws.businessType === 'tailor' && on('tailoring'))) && <Txt v="h">Money overview</Txt>}
 
       {multi && (
         <Select

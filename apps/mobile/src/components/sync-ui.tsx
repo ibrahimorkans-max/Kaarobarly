@@ -1,7 +1,8 @@
+import { TijarSpinner } from './tijar-loader';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth, useTheme } from '@/lib/app-context';
 import { engine, type SyncState } from '@/lib/engine';
@@ -46,7 +47,7 @@ export function SyncBanner({ embedded }: { embedded?: boolean }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${text}. Open sync status`} onPress={() => router.push('/sync')} style={{ backgroundColor: bg, paddingTop: !embedded && insets.top ? insets.top : 6, paddingBottom: 6, paddingHorizontal: 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 720, alignSelf: 'center', width: '100%' }}>
-        {s.syncing && s.online ? <ActivityIndicator size="small" color={tone} /> : <Ionicons name={icon} size={16} color={tone} />}
+        {s.syncing && s.online ? <TijarSpinner size={16} color={tone} /> : <Ionicons name={icon} size={16} color={tone} />}
         <Text style={{ color: tone, fontSize: 13, fontWeight: '700', flex: 1 }} numberOfLines={1}>
           {text}
         </Text>

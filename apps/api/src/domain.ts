@@ -825,7 +825,7 @@ function invoiceBalance(db: Db, tenantId: string, invoiceId: string): number {
   return r.total - r.paid;
 }
 
-function allocate(db: Db, tenantId: string, paymentId: string, invoiceId: string, amount: number) {
+export function allocate(db: Db, tenantId: string, paymentId: string, invoiceId: string, amount: number) {
   if (amount <= 0) return;
   db.run('insert into payment_allocation (id, tenant_id, payment_id, invoice_id, amount, created_at) values (?,?,?,?,?,?)', uid(), tenantId, paymentId, invoiceId, amount, now());
 }

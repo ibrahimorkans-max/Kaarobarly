@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { tr } from './i18n';
 import { Animated, Platform, StyleSheet, Text, useColorScheme } from 'react-native';
 import { Alert, Platform as RNPlatform } from 'react-native';
 import { api, clearSession, remoteForEngine, restoreSession, setSignedOutHandler, storeSession, storeUser } from './api';
@@ -201,7 +202,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const show = useCallback(
     (message: string, kind: ToastKind = 'success') => {
       if (timer.current) clearTimeout(timer.current);
-      setToast({ message, kind });
+      setToast({ message: tr(message), kind });
       Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: true }).start();
       timer.current = setTimeout(
         () => Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true }).start(() => setToast(null)),

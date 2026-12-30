@@ -17,6 +17,7 @@ import { assertDayOpen } from './daylock';
 import { INVOICE_SELECT, ownedRow, recordPayment, setPaymentVerification } from './domain';
 import { inBase } from './fx';
 import { HttpError, can, type AuthContext } from './perm';
+import { linkPayment } from './press';
 import { setInstallmentPaid } from './purchases';
 import { stockSummary } from './stock';
 
@@ -150,13 +151,16 @@ export function setChequeStatus(db: Db, auth: AuthContext, id: string, status: '
     if (c.direction === 'in' && status === 'cleared' && !c.paymentId && c.clientId) {
       if (!can({ auth }, 'payments.record')) throw new HttpError(403, 'You do not have permission to record payments.');
       const account = accountFor(db, auth.tenantId, c.businessId, accountId);
+      // a cheque taken for a press order pays that order, not the oldest bill
+      const pressOrder = db.get('select press_order_id from cheque where id = ?', id)?.press_order_id as string | null;
       const p = recordPayment(
         db,
         auth,
-        { clientId: c.clientId, businessId: c.businessId, amount: c.amount, date, method: 'cheque', reference: `Cheque ${c.number}${c.bank ? ` · ${c.bank}` : ''}`, notes: c.notes, proof: '', autoAllocate: true, accountId: account.id },
+        { clientId: c.clientId, businessId: c.businessId, amount: c.amount, date, method: 'cheque', reference: `Cheque ${c.number}${c.bank ? ` · ${c.bank}` : ''}`, notes: c.notes, proof: '', autoAllocate: !pressOrder, accountId: account.id },
         can({ auth }, 'payments.verify'),
       );
       db.run('update cheque set payment_id = ?, account_id = ? where id = ?', p.id, account.id, id);
+      if (pressOrder) linkPayment(db, auth, pressOrder, p.id);
     }
     if (c.direction === 'in' && status === 'bounced' && c.paymentId) {
       const p = db.get('select verification_status from payment where id = ?', c.paymentId);

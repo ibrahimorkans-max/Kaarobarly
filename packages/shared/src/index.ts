@@ -18,3 +18,4 @@ export * from './proposals';
 export * from './retail';
 export * from './customers';
 export * from './tailor';
+export * from './press';

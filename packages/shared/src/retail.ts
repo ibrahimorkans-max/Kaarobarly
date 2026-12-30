@@ -119,6 +119,9 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'expenses.claim': 'Claim expenses',
   'pos.sell': 'Sell at the counter',
   'pos.manage': 'Manage the counter (approve, close shifts)',
+  'press.operate': 'Press: work on jobs, quality and delivery',
+  'press.costs': 'Press: see costs and profit',
+  'press.vendors': 'Press: vendor rates and vendor orders',
 };
 export const cleanPermissions = (list: string[]): Permission[] => PERMISSIONS.filter((p) => list.includes(p));
 

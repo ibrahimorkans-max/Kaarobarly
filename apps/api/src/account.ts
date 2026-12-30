@@ -88,8 +88,9 @@ export async function exportAllData(db: Db, tenantId: string): Promise<Buffer> {
 export function deleteAccount(db: Db, tenantId: string) {
   db.tx(() => {
     db.exec('pragma defer_foreign_keys = on');
-    for (const t of DATA_TABLES.filter((x) => x.table !== 'app_user')) db.run(`delete from ${t.table} where tenant_id = ?`, tenantId);
-    for (const table of ['counter', 'sync_op', 'auth_session', 'app_user']) db.run(`delete from ${table} where tenant_id = ?`, tenantId);
+    // every table that belongs to an account, so newer modules are never left behind
+    for (const t of db.all("select name from sqlite_master where type = 'table'"))
+      if (db.all(`pragma table_info("${t.name}")`).some((c) => c.name === 'tenant_id')) db.run(`delete from "${t.name}" where tenant_id = ?`, tenantId);
     db.run('delete from tenant where id = ?', tenantId);
   });
 }

@@ -6,6 +6,7 @@ import { Body3D } from '@/components/body-3d';
 import { BodyDiagram } from '@/components/body-diagram';
 import { useWide } from '@/components/responsive';
 import { Btn, Card, Chips, Field, IconBtn, Loader, Notice, Row, Screen, Section, Select, Sheet, Txt, confirm, fd } from '@/components/ui';
+import { NewClientSheet } from '@/components/new-client-sheet';
 import { api, useApi } from '@/lib/api';
 import { useTheme, useToast } from '@/lib/app-context';
 import { printDoc, sharePdf } from '@/lib/pdf';
@@ -69,6 +70,7 @@ export default function MeasureScreen() {
   const custom = settings.data?.garments ?? [];
   const [f, setF] = useState<Form | null>(null);
   const [group, setGroup] = useState<GarmentGroup | 'custom'>('men');
+  const [newClient, setNewClient] = useState<string | null>(null);
   const [view, setView] = useState<BodyView>('front');
   const [flat, setFlat] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
@@ -296,15 +298,7 @@ export default function MeasureScreen() {
               getLabel={(c) => c.name}
               getSub={(c) => c.phone}
               onSelect={(c) => set({ clientId: c.id })}
-              onAdd={async (name) => {
-                try {
-                  const c = await api<Client>('/clients', { body: { name } });
-                  clients.reload();
-                  set({ clientId: c.id });
-                } catch (e: any) {
-                  toast(e.message, 'error');
-                }
-              }}
+              onAdd={(typed) => setNewClient(typed)}
               addLabel="Add customer"
             />
             <Chips value={group} onChange={setGroup} options={[...(['men', 'women', 'kids'] as GarmentGroup[]).map((x) => ({ value: x, label: GROUP_LABELS[x] })), ...(custom.length ? [{ value: 'custom' as const, label: 'My templates' }] : [])]} />
@@ -456,6 +450,14 @@ export default function MeasureScreen() {
           </View>
         )}
       </Sheet>
+      <NewClientSheet
+        name={newClient}
+        onClose={() => setNewClient(null)}
+        onSaved={(c) => {
+          clients.setData([c, ...(clients.data ?? [])]);
+          setF((x) => x && { ...x, clientId: c.id });
+        }}
+      />
     </Screen>
   );
 }

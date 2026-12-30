@@ -42,6 +42,10 @@ export const PERMISSIONS = [
   'expenses.claim',
   'pos.sell',
   'pos.manage',
+  /** printing press: work on jobs, see costs, deal with vendors */
+  'press.operate',
+  'press.costs',
+  'press.vendors',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -51,8 +55,8 @@ export type Role = (typeof ROLES)[number];
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   manager: PERMISSIONS.filter((p) => p !== 'businesses.manage' && p !== 'users.manage'),
-  accountant: ['invoices.view', 'invoices.create', 'invoices.edit_draft', 'invoices.finalize', 'payments.record', 'payments.verify', 'reports.view', 'finance.manage', 'clients.manage', 'purchases.request', 'purchases.manage', 'stock.manage', 'payroll.manage', 'expenses.claim', 'pos.sell', 'pos.manage'],
-  staff: ['invoices.view', 'invoices.create', 'invoices.edit_draft', 'payments.record', 'clients.manage', 'purchases.request', 'expenses.claim', 'pos.sell'],
+  accountant: ['invoices.view', 'invoices.create', 'invoices.edit_draft', 'invoices.finalize', 'payments.record', 'payments.verify', 'reports.view', 'finance.manage', 'clients.manage', 'purchases.request', 'purchases.manage', 'stock.manage', 'payroll.manage', 'expenses.claim', 'pos.sell', 'pos.manage', 'press.costs'],
+  staff: ['invoices.view', 'invoices.create', 'invoices.edit_draft', 'payments.record', 'clients.manage', 'purchases.request', 'expenses.claim', 'pos.sell', 'press.operate'],
   viewer: ['invoices.view', 'expenses.claim'],
 };
 

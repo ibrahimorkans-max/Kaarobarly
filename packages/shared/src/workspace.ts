@@ -11,6 +11,7 @@ export const MODULES = [
   'restaurant',
   'appointments',
   'tailoring',
+  'press',
   'loyalty',
   'onlineShop',
   'invoices',
@@ -38,6 +39,7 @@ export const MODULE_INFO: Record<ModuleKey, { name: string; hint: string; icon: 
   restaurant: { name: 'Restaurant', hint: 'Tables, dine-in, takeaway and delivery orders, kitchen tickets and screen', icon: 'restaurant-outline' },
   appointments: { name: 'Appointments', hint: 'Bookings by staff, walk-in queue, and billing when done', icon: 'calendar-outline' },
   tailoring: { name: 'Tailoring (silai)', hint: 'Measurement book, stitching orders, designs and AI previews', icon: 'cut-outline' },
+  press: { name: 'Printing press', hint: 'Print products and slabs, quotations, job cards, vendors, quality and delivery', icon: 'print-outline' },
   loyalty: { name: 'Loyalty, promotions and gift cards', hint: 'Points, member tiers, coupons, happy hours and gift cards', icon: 'gift-outline' },
   onlineShop: { name: 'Online shop', hint: 'A shareable catalogue; customers order and it arrives at your counter', icon: 'storefront-outline' },
   invoices: { name: 'Invoices', hint: 'Bills you send to customers', icon: 'document-text-outline', core: true },
@@ -61,7 +63,7 @@ export const MODULE_INFO: Record<ModuleKey, { name: string; hint: string; icon: 
 
 /** Short module names for chips and lists. */
 export const MODULE_SHORT: Record<ModuleKey, string> = {
-  pos: 'POS', restaurant: 'Restaurant', appointments: 'Appointments', tailoring: 'Tailoring', loyalty: 'Loyalty', onlineShop: 'Online shop',
+  pos: 'POS', restaurant: 'Restaurant', appointments: 'Appointments', tailoring: 'Tailoring', press: 'Printing press', loyalty: 'Loyalty', onlineShop: 'Online shop',
   invoices: 'Invoices', quotations: 'Quotations', recurring: 'Recurring', installments: 'Installments', payments: 'Payments',
   purchases: 'Purchases', inventory: 'Stock', finance: 'Money in/out', accounts: 'Cash & bank', cheques: 'Cheques', loans: 'Loans',
   budgets: 'Budgets', dayClose: 'Day close', payroll: 'Payroll', expenseClaims: 'Expense claims', multiCurrency: 'Currencies', reports: 'Reports',
@@ -170,13 +172,14 @@ export const BUSINESS_TYPES = [
   'rental',
   'freelancer',
   'tailor',
+  'press',
   'other',
 ] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 /** Short code in document numbers of an added business type (INV-RST-00001). */
 export const TYPE_CODES: Record<BusinessType, string> = {
   services: 'SRV', retail: 'RTL', wholesale: 'WHS', manufacturing: 'MFG', restaurant: 'RST', clinic: 'CLN',
-  construction: 'CON', transport: 'TRN', education: 'EDU', rental: 'RNT', freelancer: 'FRL', tailor: 'TLR', other: 'OTH',
+  construction: 'CON', transport: 'TRN', education: 'EDU', rental: 'RNT', freelancer: 'FRL', tailor: 'TLR', press: 'PRS', other: 'OTH',
 };
 
 export interface Preset {
@@ -189,7 +192,7 @@ export interface Preset {
   fields: Omit<CustomField, 'id'>[];
 }
 
-const ALL: ModuleKey[] = MODULES.filter((m) => m !== 'restaurant' && m !== 'appointments' && m !== 'tailoring');
+const ALL: ModuleKey[] = MODULES.filter((m) => m !== 'restaurant' && m !== 'appointments' && m !== 'tailoring' && m !== 'press');
 const BASIC: ModuleKey[] = ['invoices', 'payments', 'quotations', 'finance', 'accounts', 'reports', 'budgets', 'payroll', 'expenseClaims'];
 const field = (entity: FieldEntity, label: string, type: FieldType = 'text', options: string[] = [], showOnPdf = false): Omit<CustomField, 'id'> => ({ entity, label, type, options, required: false, showOnPdf });
 
@@ -301,6 +304,15 @@ export const PRESETS: Record<BusinessType, Preset> = {
     terms: { client: 'Customer', clients: 'Customers', item: 'Stitching', items: 'Stitching & fabric' },
     itemTypes: ['Stitching', 'Fabric', 'Accessory'],
     fields: [field('client', 'Measurement no.'), field('invoice', 'Stitch order no.', 'text', [], true)],
+  },
+  press: {
+    name: 'Printing press',
+    hint: 'Offset, digital and panaflex printing, packaging, or orders done through other presses',
+    icon: 'print-outline',
+    modules: ['press', 'invoices', 'payments', 'inventory', 'purchases', 'finance', 'accounts', 'cheques', 'reports', 'payroll', 'dayClose', 'budgets'],
+    terms: { client: 'Customer', clients: 'Customers', item: 'Paper & material', items: 'Paper & materials', supplier: 'Vendor', suppliers: 'Vendors' },
+    itemTypes: ['Paper', 'Board', 'Ink', 'Plates', 'Lamination film', 'Media roll', 'Binding material', 'Packing material', 'Other'],
+    fields: [field('item', 'GSM', 'number'), field('item', 'Sheet width (in)', 'number'), field('item', 'Sheet height (in)', 'number'), field('item', 'Brand'), field('item', 'Grain', 'select', ['Long', 'Short']), field('item', 'Sheets per packet', 'number')],
   },
   other: {
     name: 'Something else',

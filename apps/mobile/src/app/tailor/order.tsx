@@ -5,7 +5,9 @@ import { Image, Pressable, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { GarmentPreview } from '@/components/garment-preview';
 import { Badge, Btn, Card, Chips, DateField, Field, IconBtn, KV, Loader, Notice, Row, Screen, Section, Select, Sheet, Txt, addDays, confirm, fd, fm, todayStr } from '@/components/ui';
+import { NewClientSheet } from '@/components/new-client-sheet';
 import { api, useApi } from '@/lib/api';
+import { tr } from '@/lib/i18n';
 import { useTheme, useToast } from '@/lib/app-context';
 import { pickImage } from '@/lib/image';
 import { printDoc, sharePdf } from '@/lib/pdf';
@@ -85,6 +87,7 @@ export default function StitchOrderScreen() {
   const [f, setF] = useState<Form | null>(null);
   const profiles = useApi<MeasurementProfile[]>(f?.clientId || order.data?.clientId ? `/tailor/measurements?clientId=${f?.clientId || order.data?.clientId}` : null);
   const [busy, setBusy] = useState('');
+  const [newClient, setNewClient] = useState<string | null>(null);
   const [pay, setPay] = useState<{ amount: string; method: PaymentMethod; reference: string } | null>(null);
   const [qr, setQr] = useState(false);
   const [moveTo, setMoveTo] = useState<{ status: StitchStatus; note: string } | null>(null);
@@ -229,7 +232,7 @@ export default function StitchOrderScreen() {
         footer={
           <Row gap={8}>
             {!!id && <Btn style={{ flex: 1 }} kind="secondary" title="Cancel" onPress={() => setF(null)} />}
-            <Btn style={{ flex: 2 }} icon="checkmark" title={id ? 'Save changes' : `Book order · ${fm(total, cur)}`} onPress={save} loading={busy === 'save'} />
+            <Btn style={{ flex: 2 }} icon="checkmark" title={id ? 'Save changes' : `${tr('Book order')} · ${fm(total, cur)}`} onPress={save} loading={busy === 'save'} />
           </Row>
         }>
         <Stack.Screen options={{ title: id ? `Edit ${o?.number ?? 'order'}` : 'New stitching order' }} />
@@ -242,19 +245,7 @@ export default function StitchOrderScreen() {
           getLabel={(c) => c.name}
           getSub={(c) => c.phone}
           onSelect={(c) => set({ clientId: c.id, items: f.items.map((i) => ({ ...i, profileId: null })) })}
-          onAdd={
-            id
-              ? undefined
-              : async (name) => {
-                  try {
-                    const c = await api<Client>('/clients', { body: { name } });
-                    clients.reload();
-                    set({ clientId: c.id });
-                  } catch (e: any) {
-                    toast(e.message, 'error');
-                  }
-                }
-          }
+          onAdd={id ? undefined : (typed) => setNewClient(typed)}
           addLabel="Add customer"
         />
         {f.items.map((it, i) => {
@@ -353,6 +344,14 @@ export default function StitchOrderScreen() {
             <Field label="Reason for the change (kept with the bill)" value={f.reason} onChangeText={(reason) => set({ reason })} />
           </>
         )}
+        <NewClientSheet
+          name={newClient}
+          onClose={() => setNewClient(null)}
+          onSaved={(c) => {
+            clients.setData([c, ...(clients.data ?? [])]);
+            setF((x) => x && { ...x, clientId: c.id, items: x.items.map((i) => ({ ...i, profileId: null })) });
+          }}
+        />
       </Screen>
     );
   }

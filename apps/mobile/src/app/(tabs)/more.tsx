@@ -4,7 +4,8 @@ import { MenuRow } from '@/components/rows';
 import { Chips, Screen, Section, Txt } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAiStatus } from '@/lib/ai-status';
-import { setLang, tr, useLang } from '@/lib/i18n';
+import { LANGS, setLang, tr, useLang } from '@/lib/i18n';
+import { floorLogin } from '@/lib/press';
 import { useAuth } from '@/lib/app-context';
 import { lower, useWorkspace } from '@/lib/workspace';
 
@@ -12,8 +13,28 @@ export default function More() {
   const { user, can } = useAuth();
   const { t, on } = useWorkspace();
   const lang = useLang();
-  const alerts = useApi<unknown[]>('/alerts');
+  const floor = floorLogin(can);
+  const alerts = useApi<unknown[]>(floor ? null : '/alerts');
   const aiOn = !!useAiStatus()?.available;
+  const language = (
+    <Section title="Language">
+      <Chips value={lang} onChange={setLang} options={LANGS.map((l) => ({ value: l.code, label: l.native }))} />
+      <Txt v="small">Printed documents have their own language setting in Business Profiles.</Txt>
+    </Section>
+  );
+  if (floor)
+    return (
+      <Screen>
+        <Txt v="title">{tr('More')}</Txt>
+        <Txt v="sub">{user?.name}</Txt>
+        <MenuRow icon="print-outline" title="Printing press" sub="Orders, jobs, vendors and deliveries" onPress={() => router.push('/press')} />
+        {on('inventory') && can('stock.manage') && <MenuRow icon="cube-outline" title="Stock" sub="In hand, value, low stock and counts" onPress={() => router.push('/stock')} />}
+        {on('payroll') && <MenuRow icon="finger-print-outline" title="Attendance" sub="Check in by QR, mark the day, monthly summary" onPress={() => router.push('/attendance')} />}
+        {on('expenseClaims') && <MenuRow icon="receipt-outline" title="Expense claims" sub="Claim money you spent; approve others' claims" onPress={() => router.push('/claims')} />}
+        {language}
+        <MenuRow icon="settings-outline" title="Settings & Security" sub="App lock, fingerprint, theme and devices" onPress={() => router.push('/settings')} />
+      </Screen>
+    );
   return (
     <Screen>
       <View style={{ paddingTop: 0 }}>
@@ -60,6 +81,7 @@ export default function More() {
         {on('inventory') && <MenuRow icon="git-network-outline" title="Branches" sub="Stock per branch and transfers between them" onPress={() => router.push('/branches')} />}
         {on('restaurant') && <MenuRow icon="restaurant-outline" title="Restaurant" sub="Tables, takeaway, delivery and online orders" onPress={() => router.push('/restaurant')} />}
         {on('restaurant') && <MenuRow icon="flame-outline" title="Kitchen screen" sub="Tickets to cook, oldest first" onPress={() => router.push('/restaurant/kitchen')} />}
+        {on('press') && <MenuRow icon="print-outline" title="Printing press" sub="Orders, jobs, vendors and deliveries" onPress={() => router.push('/press')} />}
         {on('tailoring') && <MenuRow icon="cut-outline" title="Tailoring" sub="Today's orders, deliveries and workers" onPress={() => router.push('/tailor')} />}
         {on('tailoring') && <MenuRow icon="body-outline" title="Measurement Studio" sub="Body diagram, measurement book and history" onPress={() => router.push('/tailor/book')} />}
         {on('tailoring') && <MenuRow icon="color-palette-outline" title="Designs & AI studio" sub="Design library, customizer and AI previews" onPress={() => router.push('/tailor/designs')} />}
@@ -91,17 +113,7 @@ export default function More() {
         {on('installments') && <MenuRow icon="calendar-outline" title="Installments" sub="Scheduled and overdue installments" onPress={() => router.push('/installments')} />}
         <MenuRow icon="receipt-outline" title="Receipts" sub="Reprint or share any receipt" onPress={() => router.push('/payments')} />
       </Section>
-      <Section title="Language">
-        <Chips
-          value={lang}
-          onChange={setLang}
-          options={[
-            { value: 'en', label: 'English' },
-            { value: 'ur', label: 'اردو' },
-          ]}
-        />
-        <Txt v="small">Printed documents have their own language setting in Business Profiles.</Txt>
-      </Section>
+      {language}
       <Section title="Setup">
         <MenuRow icon="options-outline" title="Business setup" sub="Business type, modules, your words, custom fields" onPress={() => router.push('/workspace')} />
         <MenuRow icon="business-outline" title="Business Profiles" sub={`${t('invoice')} design, signature and issuer details`} onPress={() => router.push('/businesses')} />

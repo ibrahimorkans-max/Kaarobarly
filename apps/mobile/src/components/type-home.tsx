@@ -29,6 +29,7 @@ const A = {
   finance: { icon: 'stats-chart-outline', title: () => 'Money in / out', href: '/finance', mod: 'finance' },
   payroll: { icon: 'people-circle-outline', title: () => 'Payroll', href: '/payroll', mod: 'payroll' },
   tailor: { icon: 'cut-outline', title: () => 'Tailoring', href: '/tailor', mod: 'tailoring' },
+  press: { icon: 'print-outline', title: () => 'Printing press', href: '/press', mod: 'press' },
 } satisfies Record<string, Action>;
 
 /** The shortcuts each kind of business starts its day with. */
@@ -45,12 +46,14 @@ const TYPE_ACTIONS: Record<BusinessType, Action[]> = {
   rental: [A.recurring, A.newInvoice, A.clients, A.installments, A.collections, A.cheques],
   freelancer: [A.proposals, A.quotations, A.newInvoice, A.recurring, A.clients, A.collections],
   tailor: [A.tailor],
+  press: [A.press],
   other: [A.newInvoice, A.invoices, A.clients, A.items, A.collections, A.finance],
 };
 
 /** The main action of the big "+" button for this kind of business. */
 export function primaryAction(type: BusinessType, on: (m: ModuleKey) => boolean): { href: string; label: string } {
   if (type === 'tailor' && on('tailoring')) return { href: '/tailor/order', label: 'New stitching order' };
+  if (type === 'press' && on('press')) return { href: '/press/new', label: 'New print order' };
   if (type === 'restaurant' && on('restaurant')) return { href: '/restaurant', label: 'New table or order' };
   if ((type === 'retail' || type === 'clinic') && on('pos')) return { href: '/pos', label: 'New sale' };
   return { href: '/invoice/new', label: 'Create invoice' };
@@ -64,7 +67,7 @@ export function TypeShortcuts() {
   if (!ws.configured) return null;
   const list = TYPE_ACTIONS[ws.businessType].filter((a) => (!a.mod || on(a.mod)) && (!a.perm || can(a.perm as never)));
   // a module switched on outside its usual type still gets a shortcut
-  const extra = [on('tailoring') && ws.businessType !== 'tailor' && A.tailor, on('restaurant') && ws.businessType !== 'restaurant' && A.restaurant].filter(Boolean) as Action[];
+  const extra = [on('tailoring') && ws.businessType !== 'tailor' && A.tailor, on('press') && ws.businessType !== 'press' && A.press, on('restaurant') && ws.businessType !== 'restaurant' && A.restaurant].filter(Boolean) as Action[];
   const all = [...list, ...extra.filter((x) => !list.includes(x))].slice(0, 8);
   if (!all.length) return null;
   const p = PRESETS[ws.businessType];

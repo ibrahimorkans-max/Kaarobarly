@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native'
 import { useAuth, useTheme } from '@/lib/app-context';
 import { tr } from '@/lib/i18n';
 import type { ModuleKey, TermKey } from '@/lib/shared';
+import { floorLogin } from '@/lib/press';
 import { local } from '@/lib/storage';
 import { useWorkspace } from '@/lib/workspace';
 import { AnimatedMark } from './animated-mark';
@@ -31,6 +32,12 @@ function groups(t: (k: TermKey) => string): Group[] {
         { icon: 'body-outline', title: 'Measurements', href: '/tailor/book', mod: 'tailoring' },
         { icon: 'color-palette-outline', title: 'Designs', href: '/tailor/designs', mod: 'tailoring' },
         { icon: 'sparkles-outline', title: 'AI Fashion Studio', href: '/tailor/studio', mod: 'tailoring' },
+        { icon: 'print-outline', title: 'Printing press', href: '/press', mod: 'press' },
+        { icon: 'receipt-outline', title: 'Print orders', href: '/press/orders', mod: 'press' },
+        { icon: 'layers-outline', title: 'Print jobs', href: '/press/jobs', mod: 'press' },
+        { icon: 'reader-outline', title: 'Press quotations', href: '/press/quotes', mod: 'press' },
+        { icon: 'today-outline', title: 'Work plan', href: '/press/schedule', mod: 'press' },
+        { icon: 'color-fill-outline', title: 'Products & prices', href: '/press/products', mod: 'press' },
         { icon: 'document-text-outline', title: t('invoices'), href: '/invoices' },
         { icon: 'document-outline', title: t('quotations'), href: '/quotations', mod: 'quotations' },
         { icon: 'briefcase-outline', title: 'Proposals', href: '/proposals', mod: 'quotations' },
@@ -97,6 +104,8 @@ function groups(t: (k: TermKey) => string): Group[] {
   ];
 }
 
+/** What a press login without prices may open. */
+const FLOOR_PAGES = ['/', '/press', '/press/jobs', '/press/schedule', '/stock', '/claims', '/settings', '/more'];
 const COLLAPSED_KEY = 'tijar.sidebarCollapsed';
 
 /** The desktop sidebar: logo, a "new invoice" button, every page in groups, and who is signed in. */
@@ -105,6 +114,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const { user, can } = useAuth();
   const { t, on } = useWorkspace();
+  const floor = floorLogin(can);
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
     local.get<boolean>(COLLAPSED_KEY).then((v) => setCollapsed(!!v)).catch(() => {});
@@ -115,8 +125,8 @@ export function Sidebar() {
       return !c;
     });
   };
-  // the tailoring home has its own pages listed beside it, so it lights up only on itself
-  const active = (href: string) => (href === '/' || href === '/tailor' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`));
+  // the tailoring and press homes have their own pages listed beside them, so they light up only on themselves
+  const active = (href: string) => (href === '/' || href === '/tailor' || href === '/press' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`));
   const width = collapsed ? 76 : 248;
   // the sidebar follows the bottom-bar style chosen in Settings (or matching the Home dashboard)
   const [, look] = useNavStyle();
@@ -168,7 +178,7 @@ export function Sidebar() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
         {groups(t).map((g) => {
-          const items = g.items.filter((i) => (!i.mod || on(i.mod)) && (!i.admin || user?.isPlatformAdmin));
+          const items = g.items.filter((i) => (!i.mod || on(i.mod)) && (!i.admin || user?.isPlatformAdmin) && (!floor || (FLOOR_PAGES.includes(i.href) && (i.href !== '/stock' || can('stock.manage')))));
           if (!items.length) return null;
           return (
             <View key={g.title} style={{ marginTop: 10 }}>

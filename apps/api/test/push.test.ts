@@ -85,7 +85,9 @@ test('push: platform key, device tokens, event notifications, settings, dead tok
   assert.match(sent[0].message.notification.body, /2,500/);
   assert.equal(sent[0].message.data.url, '/payments');
 
-  // switched off: nothing is sent
+  // switched off (a setting only the app's own administrators may change): nothing is sent
+  assert.equal((await call(owner, 'PUT', '/push/settings', { off: ['payment'] })).status, 403);
+  process.env.PLATFORM_ADMINS += ',po@push.dev';
   await call(owner, 'PUT', '/push/settings', { off: ['payment'] });
   sent.length = 0;
   await call(owner, 'POST', '/payments', { clientId: c.id, businessId, amount: 1_000, date: today(), method: 'cash' });

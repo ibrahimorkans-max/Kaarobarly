@@ -1,10 +1,12 @@
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, View } from 'react-native';
+import { Image, Platform, Pressable, View } from 'react-native';
 import { GarmentPreview } from '@/components/garment-preview';
 import { useWide } from '@/components/responsive';
 import { Badge, Btn, Card, Chips, Empty, Loader, Notice, Row, Screen, Section, Select, Sheet, Txt, confirm, fd } from '@/components/ui';
+import { TijarSpinner } from '@/components/tijar-loader';
+import { NewClientSheet } from '@/components/new-client-sheet';
 import { api, useApi } from '@/lib/api';
 import { useTheme, useToast } from '@/lib/app-context';
 import { pickImage } from '@/lib/image';
@@ -63,7 +65,7 @@ function PreviewImage({ id, size, onLoaded }: { id: string; size: number; onLoad
     <Image source={{ uri }} style={{ width: size, height: size * 1.5, borderRadius: 10, backgroundColor: th.input }} resizeMode="cover" />
   ) : (
     <View style={{ width: size, height: size * 1.5, borderRadius: 10, backgroundColor: th.input, alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator color={th.primary} />
+      <TijarSpinner size={22} color={th.primary} />
     </View>
   );
 }
@@ -90,6 +92,7 @@ export default function StudioScreen() {
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
   const [photoId, setPhotoId] = useState('');
+  const [newClient, setNewClient] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ image: string; consent: boolean } | null>(null);
   const [open, setOpen] = useState<AiPreview | null>(null);
   const gallery = useApi<AiPreview[]>(`/tailor/previews?${params.orderId ? `orderId=${params.orderId}` : designId ? `designId=${designId}` : ''}`);
@@ -194,7 +197,7 @@ export default function StudioScreen() {
             <Notice>
               Privacy: a customer's photo is used only with their permission, only to make their try-on picture, and it can be deleted at any time. Deleting the last photo also deletes their try-on pictures.
             </Notice>
-            <Select<Client> label="Customer" placeholder="Choose the customer" value={client?.name ?? ''} items={clients.data ?? []} getKey={(c) => c.id} getLabel={(c) => c.name} getSub={(c) => c.phone} onSelect={(c) => (setClientId(c.id), setPhotoId(''))} />
+            <Select<Client> label="Customer" placeholder="Choose the customer" value={client?.name ?? ''} items={clients.data ?? []} getKey={(c) => c.id} getLabel={(c) => c.name} getSub={(c) => c.phone} onSelect={(c) => (setClientId(c.id), setPhotoId(''))} onAdd={(typed) => setNewClient(typed)} addLabel="Add customer" />
             {!!clientId && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(photos.data ?? []).map((p) => (
@@ -291,6 +294,7 @@ export default function StudioScreen() {
           </>
         )}
       </Sheet>
+      <NewClientSheet name={newClient} onClose={() => setNewClient(null)} onSaved={(c) => (clients.setData([c, ...(clients.data ?? [])]), setClientId(c.id), setPhotoId(''))} />
     </Screen>
   );
 }

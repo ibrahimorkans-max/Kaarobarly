@@ -27,7 +27,7 @@ function Fab({ size, raised, disabled, ring }: { size: number; raised: boolean; 
   // the big + does the main job of this kind of business: a stitching order, a table, a sale or an invoice
   const main = primaryAction(ws.businessType, on);
   const label = main.label;
-  const off = main.href === '/invoice/new' && disabled;
+  const off = (main.href === '/invoice/new' || main.href === '/press/new') && disabled;
   return (
     <Animated.View style={{ transform: [{ scale: press.scale }], marginTop: raised ? -26 : 0, opacity: off ? 0.4 : 1 }}>
       <Pressable
