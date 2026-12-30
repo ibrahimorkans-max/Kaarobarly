@@ -13,6 +13,19 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
 
+// Google and Facebook sign-in happens in the normal browser, which opens kaarobarly://social?code=... afterwards
+if (app.isPackaged) app.setAsDefaultProtocolClient('kaarobarly');
+function socialPage(argv) {
+  const link = argv.find((a) => a.startsWith('kaarobarly://social'));
+  if (!link) return null;
+  try {
+    const q = new URL(link).searchParams;
+    return `app://kaarobarly/social?${new URLSearchParams({ code: q.get('code') || '', error: q.get('error') || '' })}`;
+  } catch {
+    return null;
+  }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -25,7 +38,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  win.loadURL('app://kaarobarly/');
+  win.loadURL(socialPage(process.argv) || 'app://kaarobarly/');
   // links to WhatsApp, the shop page and the web open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:|^mailto:|^tel:/.test(url)) void shell.openExternal(url);
@@ -157,8 +170,10 @@ app.whenReady().then(() => {
   }
 });
 
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
   if (win) {
+    const page = socialPage(argv);
+    if (page) win.loadURL(page);
     if (win.isMinimized()) win.restore();
     win.focus();
   }

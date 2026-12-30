@@ -67,7 +67,9 @@ export async function startSocial(provider: Provider) {
   const challenge = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier);
   await secure.set(VERIFIER, verifier);
   const web = Platform.OS === 'web';
-  const back = web ? location.origin + location.pathname.replace(/\/(login|signup|social).*$/, '') + '/social' : 'kaarobarly://social';
+  // the Windows app opens the normal browser, which hands the answer back through the app's own link
+  const windows = web && !!(globalThis as any).kaarobarlyDesktop;
+  const back = web && !windows ? location.origin + location.pathname.replace(/\/(login|signup|social).*$/, '') + '/social' : 'kaarobarly://social';
   const url = `${API_URL}/auth/social/${provider}/start?${new URLSearchParams({ return: back, challenge })}`;
   if (web) {
     location.assign(url);

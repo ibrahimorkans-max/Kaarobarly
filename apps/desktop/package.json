@@ -1,7 +1,7 @@
 {
   "name": "kaarobarly-desktop",
   "productName": "Tijar",
-  "version": "2.2.0",
+  "version": "2.4.1",
   "description": "Tijar for Windows: counter, invoices and reports with silent printing",
   "author": "ZH Trader",
   "private": true,
@@ -24,6 +24,14 @@
       "preload.js",
       "web/**/*",
       "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Tijar sign-in",
+        "schemes": [
+          "kaarobarly"
+        ]
+      }
     ],
     "win": {
       "target": [
