@@ -178,12 +178,14 @@ function Navigation() {
           <Stack.Screen name="plan" options={{ title: 'Plan & usage' }} />
           <Stack.Screen name="admin/index" options={{ title: 'Tijar SaaS' }} />
           <Stack.Screen name="admin/accounts" options={{ title: 'Accounts & plans' }} />
+          <Stack.Screen name="admin/signin" options={{ title: 'Login & sign-up' }} />
           <Stack.Screen name="admin/ai" options={{ title: 'AI service' }} />
         </Stack.Protected>
         <Stack.Protected guard={!user}>
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="signup" options={{ headerShown: false }} />
           <Stack.Screen name="forgot" options={{ headerShown: false }} />
+          <Stack.Screen name="social" options={{ headerShown: false }} />
           <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade' }} />
         </Stack.Protected>
       </Stack>

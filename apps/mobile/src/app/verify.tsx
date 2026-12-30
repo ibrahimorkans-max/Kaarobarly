@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { AUTH, AuthButton, AuthShell, CodeBoxes } from '@/components/auth-art';
+import { AUTH, AuthButton, AuthError, AuthShell, CodeBoxes } from '@/components/auth-art';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/app-context';
 import { tr } from '@/lib/i18n';
@@ -74,7 +74,6 @@ export default function Verify() {
   const canWhatsApp = channels.whatsapp && !!user?.phone;
   return (
     <AuthShell
-      pose="mail"
       title="Verify it's you"
       subtitle={sentTo ? `${tr('We sent a 6-digit code to')} ${sentTo}` : channel === 'whatsapp' ? 'We will send a code on WhatsApp' : 'We will send a code to your email'}
       back={false}
@@ -84,7 +83,7 @@ export default function Verify() {
         </Pressable>
       }>
       <CodeBoxes value={code} onChange={setCode} onDone={confirm} />
-      {!!error && <Text style={{ color: AUTH.danger, textAlign: 'center' }}>{error}</Text>}
+      <AuthError text={error} />
       <AuthButton title="Verify" onPress={() => confirm()} loading={busy === 'check'} disabled={code.length !== 6} />
       <View style={{ alignItems: 'center', gap: 10 }}>
         {wait > 0 ? (

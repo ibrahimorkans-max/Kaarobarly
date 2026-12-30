@@ -220,6 +220,11 @@ export interface BusinessProfile {
   email: string;
   address: string;
   website: string;
+  /** where customers send bank transfers; printed on invoices */
+  accountName: string;
+  accountNumber: string;
+  bankName: string;
+  /** anything else, e.g. branch or an Easypaisa number */
   bankDetails: string;
   iban: string;
   paymentInstructions: string;

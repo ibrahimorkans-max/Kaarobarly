@@ -1,29 +1,26 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { AUTH, AuthAlternatives, AuthButton, AuthField, AuthLink, AuthShell } from '@/components/auth-art';
-import { api } from '@/lib/api';
+import { AUTH, AuthButton, AuthError, AuthField, AuthLink, AuthOptions, AuthOr, AuthShell } from '@/components/auth-art';
 import { useAuth } from '@/lib/app-context';
 import { tr } from '@/lib/i18n';
+import { socialOptions, useSigninOptions } from '@/lib/signin';
 import { local } from '@/lib/storage';
 
-/** Sign in with email or WhatsApp number and password, or with a code sent by WhatsApp or email. */
+/** Sign in with email or WhatsApp number and password, with Google or Facebook, or with a code. */
 export default function Login() {
   const { signIn } = useAuth();
+  const o = useSigninOptions();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [channels, setChannels] = useState({ email: false, whatsapp: false });
 
   useEffect(() => {
     // first launch on this device: show the introduction once
     local
       .get<boolean>('kaarobarly.onboarded')
       .then((seen) => !seen && router.replace('/onboarding'))
-      .catch(() => {});
-    api<{ email: boolean; whatsapp: boolean }>('/auth/channels', { auth: false })
-      .then(setChannels)
       .catch(() => {});
   }, []);
 
@@ -40,23 +37,31 @@ export default function Login() {
     }
   }
 
-  const alt = [
-    ...(channels.whatsapp ? [{ icon: 'logo-whatsapp' as const, color: '#25D366', label: 'WhatsApp code', onPress: () => router.push({ pathname: '/forgot', params: { mode: 'login', channel: 'whatsapp', login } }) }] : []),
-    ...(channels.email ? [{ icon: 'mail' as const, color: AUTH.accent, label: 'Email code', onPress: () => router.push({ pathname: '/forgot', params: { mode: 'login', channel: 'email', login } }) }] : []),
+  const code = (channel: 'email' | 'whatsapp') => () => router.push({ pathname: '/forgot', params: { mode: 'login', channel, login } });
+  const other = [
+    ...socialOptions(o, setError),
+    ...(o.codeLogin && o.whatsapp ? [{ icon: 'logo-whatsapp' as const, color: '#1FAF57', label: 'WhatsApp code', onPress: code('whatsapp') }] : []),
+    ...(o.codeLogin && o.email ? [{ icon: 'mail' as const, color: AUTH.accent, label: 'Email code', onPress: code('email') }] : []),
   ];
 
   return (
-    <AuthShell pose="wave" title="Welcome Back!" subtitle="Let's get you signed in" back={false} footer={<AuthLink text="Don't have an account?" link="Sign up" onPress={() => router.push('/signup')} />}>
-      <AuthField icon="person-outline" label="Email or WhatsApp number" value={login} onChangeText={setLogin} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="username" />
-      <AuthField icon="lock-closed-outline" label="Password" password value={password} onChangeText={setPassword} autoComplete="current-password" onSubmitEditing={submit} returnKeyType="go" />
+    <AuthShell
+      title="Welcome Back!"
+      subtitle="Let's get you signed in"
+      headline={o.loginHeadline}
+      back={false}
+      footer={o.signupOpen ? <AuthLink text="Don't have an account?" link="Sign up" onPress={() => router.push('/signup')} /> : undefined}>
+      <AuthOptions items={other} />
+      {!!other.length && <AuthOr />}
+      <AuthField label="Email or WhatsApp number" value={login} onChangeText={setLogin} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="username" />
+      <AuthField label="Password" password value={password} onChangeText={setPassword} autoComplete="current-password" onSubmitEditing={submit} returnKeyType="go" />
       <View style={{ alignItems: 'flex-end' }}>
-        <Text accessibilityRole="link" onPress={() => router.push({ pathname: '/forgot', params: { mode: 'reset', login } })} style={{ color: AUTH.accent, fontWeight: '700', fontSize: 13.5 }}>
+        <Text accessibilityRole="link" onPress={() => router.push({ pathname: '/forgot', params: { mode: 'reset', login } })} style={{ color: AUTH.accent, fontWeight: '700', fontSize: 14, paddingVertical: 4 }}>
           {tr('Forgot Password?')}
         </Text>
       </View>
-      {!!error && <Text style={{ color: AUTH.danger, textAlign: 'center' }}>{error}</Text>}
+      <AuthError text={error} />
       <AuthButton title="Login" onPress={submit} loading={busy} />
-      <AuthAlternatives items={alt} />
     </AuthShell>
   );
 }

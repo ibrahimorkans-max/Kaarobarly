@@ -513,6 +513,26 @@ h2.title, .hero h1 { filter: drop-shadow(0 2px 0 #0b5f4d) drop-shadow(0 2px 0 #0
 .su-x:hover { transform: rotate(90deg); }
 .su-alt { margin: 2px 0 0; text-align: center; color: var(--sub); font-size: 14px; }
 .su-alt a { color: var(--mint); font-weight: 800; }
+/* the form is a white sheet beside the brand panel, like the app's own login and sign-up pages */
+.su-card { background: linear-gradient(160deg, #0f2a3b, #0d5a55 60%, #0f8a6f); }
+.su-side { background: none; }
+.su-form { background: #fff; color: #132430; border-radius: 28px; gap: 12px; align-content: center; }
+.su-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+.su-two > * { min-width: 0; }
+@media (max-width: 560px) { .su-two { grid-template-columns: 1fr; } }
+.su-form [hidden] { display: none; }
+.su-form h2 { color: #132430; }
+.su-form .sub, .su-form label, .su-alt { color: #5f717a; }
+.su-form input { padding: 8px 0; border: 0; border-bottom: 1.5px solid #b9cec8; border-radius: 0; background: transparent; color: #132430; font-size: 16px; }
+.su-form input::placeholder { color: #8b9aa1; }
+.su-form input:focus { border-color: #0f8a6f; box-shadow: 0 1.5px 0 #0f8a6f; }
+.su-form .eye { right: 0; color: #0f2a3b; }
+.su-alt a { color: #0b6f59; }
+.su-x { background: #eef7f4; color: #132430; border-color: #d7e8e3; }
+.su-form .msg.ok { color: #0b5f4c; }
+.su-form .msg.err { color: #b42318; background: #fdecea; }
+.su-social { display: grid; gap: 8px; text-align: center; color: #5f717a; font-size: 13px; font-weight: 700; }
+.su-social .btn { color: #132430; border: 1px solid #d7e8e3; background: #fff; }
 @media (max-width: 860px) {
   .nav-login { display: none; }
   .links .m-only { display: block; }

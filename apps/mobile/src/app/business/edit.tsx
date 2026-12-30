@@ -3,6 +3,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { DocumentViewer } from '@/components/doc-viewer';
+import { PayCard } from '@/components/pay-card';
 import { Img, SignaturePad } from '@/components/signature';
 import { Btn, Card, Chips, Field, Loading, Row, Screen, Section, Txt } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -16,7 +17,7 @@ import { StylePreview } from '@/components/dashboard-styles';
 type Form = Omit<BusinessProfile, 'id'>;
 const blank: Form = {
   legalName: '', tradingName: '', ownerName: '', logo: '', registrationNo: '', ntn: '', phone: '', whatsapp: '', email: '', address: '', website: '',
-  bankDetails: '', iban: '', paymentInstructions: '', signature: '', stamp: '', invoiceFooter: '', invoiceDisclaimer: '', currency: 'PKR', currencyPrecision: 2,
+  accountName: '', accountNumber: '', bankName: '', bankDetails: '', iban: '', paymentInstructions: '', signature: '', stamp: '', invoiceFooter: '', invoiceDisclaimer: '', currency: 'PKR', currencyPrecision: 2,
   invoicePrefix: 'INV-', taxInclusive: false, rounding: 'none', invoiceTemplate: 'tijar', accentColor: '', fyStartMonth: 7, numberReset: 'never', dashboardStyle: 'classic', status: 'active',
   qrMode: 'none', reminderTemplate: '', docLanguage: 'en',
 };
@@ -218,9 +219,13 @@ export default function BusinessEdit() {
         <Field label="Website" value={f.website} onChangeText={(v) => set({ website: v })} autoCapitalize="none" keyboardType="url" />
       </Section>
 
-      <Section title="Payment details">
-        <Field label="Bank details" value={f.bankDetails} onChangeText={(v) => set({ bankDetails: v })} multiline placeholder="Bank, branch, account title and number" />
-        <Field label="IBAN" value={f.iban} onChangeText={(v) => set({ iban: v })} autoCapitalize="characters" />
+      <Section title="Payment information">
+        <PayCard b={f} />
+        <Field label="Account name" value={f.accountName ?? ''} onChangeText={(v) => set({ accountName: v })} />
+        <Field label="Account number" value={f.accountNumber ?? ''} onChangeText={(v) => set({ accountNumber: v })} autoCapitalize="characters" />
+        <Field label="Bank name" value={f.bankName ?? ''} onChangeText={(v) => set({ bankName: v })} />
+        <Field label="IBAN (optional)" value={f.iban} onChangeText={(v) => set({ iban: v })} autoCapitalize="characters" />
+        <Field label="Other payment details (optional)" value={f.bankDetails} onChangeText={(v) => set({ bankDetails: v })} multiline placeholder="Branch, Easypaisa or JazzCash number" />
         <Field label="Payment instructions" value={f.paymentInstructions} onChangeText={(v) => set({ paymentInstructions: v })} multiline />
         <Field label="Invoice footer" value={f.invoiceFooter} onChangeText={(v) => set({ invoiceFooter: v })} multiline placeholder="Thank you for your business!" />
         <Field label="Disclaimer (end of every invoice and purchase slip)" value={f.invoiceDisclaimer} onChangeText={(v) => set({ invoiceDisclaimer: v })} multiline placeholder={DEFAULT_DISCLAIMER} hint="Leave empty to print the standard disclaimer." />

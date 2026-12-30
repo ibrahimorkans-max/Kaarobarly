@@ -408,6 +408,10 @@ create table if not exists auth_code (
   code_hash text not null, attempts integer not null default 0, expires_at text not null, used_at text, created_at text not null
 );
 create index if not exists auth_code_user on auth_code (user_id, purpose);
+create table if not exists social_login (
+  provider text not null, subject text not null, tenant_id text not null, user_id text not null, created_at text not null,
+  primary key (provider, subject)
+);
 create table if not exists site_lead (
   id text primary key, name text not null, business text not null default '', phone text not null default '', email text not null default '',
   plan text not null default '', message text not null default '', status text not null default 'new', ip text not null default '', created_at text not null
@@ -740,6 +744,9 @@ export const MIGRATIONS: [table: string, column: string, definition: string][] =
   ['business', 'qr_mode', "text not null default 'none'"],
   ['business', 'reminder_template', "text not null default ''"],
   ['business', 'doc_language', "text not null default 'en'"],
+  ['business', 'account_name', "text not null default ''"],
+  ['business', 'account_number', "text not null default ''"],
+  ['business', 'bank_name', "text not null default ''"],
   ['loan', 'employee_id', 'text'],
   ['finance_entry', 'payroll_id', 'text'],
   ['finance_entry', 'claim_id', 'text'],

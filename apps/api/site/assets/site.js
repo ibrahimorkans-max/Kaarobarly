@@ -135,15 +135,17 @@ function signupModal() {
         <button type="button" class="su-x" data-close aria-label="Close">×</button>
         <h2 id="suTitle">Create your account</h2>
         <p class="sub" style="font-size:15px">Ready in a minute. You land straight in the app.</p>
-        <label>Business name<input name="businessName" required maxlength="200" autocomplete="organization" placeholder="e.g. Al-Noor Traders"></label>
-        <label>Your name<input name="name" required maxlength="200" autocomplete="name"></label>
+        <div class="su-social" id="suSocial" hidden></div>
+        <div class="su-two"><label>Business name<input name="businessName" required maxlength="200" autocomplete="organization" placeholder="e.g. Al-Noor Traders"></label>
+        <label>Your name<input name="name" required maxlength="200" autocomplete="name"></label></div>
         <label>Email<input name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@business.com"></label>
-        <label>WhatsApp <small>(optional)</small><input name="phone" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="0300 1234567"></label>
-        <label>Password<span class="pw"><input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="eye" aria-label="Show password">${ICON.eye}</button></span></label>
+        <label id="suPhone"><span>WhatsApp <small>(optional)</small></span><input name="phone" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="0300 1234567"></label>
+        <div class="su-two"><label>Password<span class="pw"><input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="eye" aria-label="Show password">${ICON.eye}</button></span></label>
+        <label>Confirm password<input name="confirm" type="password" required maxlength="200" autocomplete="new-password"></label></div>
         <input type="hidden" name="plan">
         <div class="msg" id="suMsg" role="status"></div>
         <button class="btn primary full" type="submit">${t ? `Start my ${t}-day free trial` : 'Create my account'} ${ICON.arrow}</button>
-        <p class="su-alt">Already have an account? <a href="/app/login">Log in</a></p>
+        <p class="su-alt">Already have an account? <a href="/app/login">Log in</a> · <a href="/app/forgot">Forgot password?</a></p>
       </form>
     </div>
   </div>`;
@@ -184,7 +186,29 @@ function signup() {
     } catch {}
   });
   addEventListener('keydown', (e) => e.key === 'Escape' && !box.hidden && close());
-  box.querySelector('.eye').addEventListener('click', () => (form.password.type = form.password.type === 'password' ? 'text' : 'password'));
+  box.querySelector('.eye').addEventListener('click', () => (form.password.type = form.confirm.type = form.password.type === 'password' ? 'text' : 'password'));
+  // what the owner allows: open sign-up, Google and Facebook, and whether a number is needed
+  let rules = {};
+  fetch('/auth/options')
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((o) => {
+      rules = o;
+      const phone = document.getElementById('suPhone');
+      if (o.askPhone === 'off') phone.hidden = true;
+      if (o.askPhone === 'required') phone.querySelector('small').textContent = '';
+      const ways = [o.google && 'Google', o.facebook && 'Facebook'].filter(Boolean);
+      if (o.signupOpen !== false && ways.length) {
+        const s = document.getElementById('suSocial');
+        s.innerHTML = `<a class="btn ghost full" href="/app/signup">Continue with ${ways.join(' or ')}</a><span>– or –</span>`;
+        s.hidden = false;
+      }
+      if (o.signupOpen === false) {
+        form.querySelectorAll('label, button[type=submit]').forEach((x) => (x.hidden = true));
+        msg.className = 'msg err';
+        msg.textContent = ['New accounts are closed right now. Please contact us.', o.supportWhatsApp, o.supportEmail].filter(Boolean).join(' ');
+      }
+    })
+    .catch(() => {});
   if (location.hash === '#signup') open();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -194,6 +218,8 @@ function signup() {
     if (String(b.name).trim().length < 2) return say('err', 'Enter your name.');
     if (!/^\S+@\S+\.\S+$/.test(String(b.email).trim())) return say('err', 'Enter a valid email.');
     if (String(b.password).length < 8) return say('err', 'Choose a password of at least 8 characters.');
+    if (b.password !== b.confirm) return say('err', 'The two passwords are not the same.');
+    if (rules.askPhone === 'required' && String(b.phone).replace(/\D/g, '').length < 10) return say('err', 'Enter your WhatsApp number.');
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
     say('ok', 'Creating your account…');

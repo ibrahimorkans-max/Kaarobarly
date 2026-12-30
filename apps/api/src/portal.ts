@@ -1,4 +1,4 @@
-import { formatMoney, qtyToString, type Invoice } from '../../../packages/shared/src/index';
+import { PAY_CARD_CSS, formatMoney, payCardHtml, qtyToString, type Invoice } from '../../../packages/shared/src/index';
 import type { Db } from './core';
 import { INVOICE_SELECT, clientLedger, getInvoice, mapBusiness, ownedRow } from './domain';
 
@@ -24,6 +24,7 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 8px}.sub{color:
 .row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
 .r{text-align:right}.tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--bg)}.overdue{color:var(--bad)}.paid{color:var(--ok)}.partially_paid{color:var(--warn)}
 a{color:var(--a);text-decoration:none}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--sub);font-weight:600}
+.pc{--a:#14A383}${PAY_CARD_CSS}
 .foot{color:var(--sub);font-size:12px;text-align:center;margin:20px 0}
 </style></head><body><div class="wrap">${body}<div class="foot">Shared securely with Tijar</div></div></body></html>`;
 }
@@ -49,14 +50,14 @@ export function portalPage(db: Db, token: string): string | null {
     .slice(0, 20)
     .map((p) => `<div class="row"><div><b>${esc(p.number)}</b><div class="sub">${fd(p.date)}</div></div><div class="r paid"><b>${formatMoney(p.amount, p.currency, p.currencyPrecision)}</b></div></div>`)
     .join('');
-  const bank = b ? [b.bankDetails, b.iban && `IBAN: ${b.iban}`, b.paymentInstructions].filter(Boolean).map(esc).join('<br/>') : '';
+  const bank = b ? payCardHtml(b) : '';
   return page(
     `${b?.tradingName || b?.legalName || 'Statement'} · ${c.name}`,
     `<div class="card"><div class="sub">${esc(b?.tradingName || b?.legalName || '')}</div><h1>${esc(c.name)}</h1>
      <div class="sub" style="margin-top:10px">You owe</div><div class="big ${ledger.outstanding > 0 ? 'overdue' : 'paid'}">${m(Math.max(ledger.outstanding, 0))}</div>
      ${ledger.overdue > 0 ? `<div class="overdue">${m(ledger.overdue)} is overdue</div>` : ''}
      ${ledger.credit > 0 ? `<div class="paid">Advance with us: ${m(ledger.credit)}</div>` : ''}</div>
-     ${bank ? `<div class="card"><b>How to pay</b><div class="sub" style="margin-top:6px">${bank}</div></div>` : ''}
+     ${bank ? `<div class="card"><b>How to pay</b><div style="margin-top:10px">${bank}</div></div>` : ''}
      <h2>Invoices</h2><div class="card">${rows || '<div class="sub">No invoices yet.</div>'}</div>
      <h2>Payments received</h2><div class="card">${pays || '<div class="sub">No payments yet.</div>'}</div>
      ${b?.phone || b?.email ? `<div class="card sub">Questions? ${[b.phone && `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>`, b.email && `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>`].filter(Boolean).join(' · ')}</div>` : ''}`,

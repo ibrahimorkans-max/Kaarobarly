@@ -147,18 +147,29 @@ const hash = (id: string, code: string) => createHash('sha256').update(`${id}:${
 
 const subject: Record<CodePurpose, string> = { verify: 'Confirm your email', reset: 'Reset your password', login: 'Your sign-in code' };
 
-/** Make a 6-digit code (10 minutes, 5 tries) and send it. Earlier unused codes for the same purpose stop working. */
-export async function issueCode(db: Db, user: Row, purpose: CodePurpose, channel: Channel) {
+/** Make a 6-digit code (5 tries). Earlier unused codes for the same purpose stop working. */
+function newCode(db: Db, userId: string, purpose: CodePurpose, channel: Channel | 'support', target: string, minutes: number) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const id = uid();
+  db.run('update auth_code set used_at = ? where user_id = ? and purpose = ? and used_at is null', now(), userId, purpose);
+  db.run('insert into auth_code (id, user_id, purpose, channel, target, code_hash, attempts, expires_at, created_at) values (?,?,?,?,?,?,0,?,?)', id, userId, purpose, channel, target, hash(id, code), new Date(Date.now() + minutes * 60_000).toISOString(), now());
+  return code;
+}
+
+/** A password-reset code the SaaS owner reads out to a customer who cannot receive one. */
+export function supportCode(db: Db, user: Row, minutes: number) {
+  return newCode(db, user.id, 'reset', 'support', user.email, minutes);
+}
+
+/** Make a code and send it. */
+export async function issueCode(db: Db, user: Row, purpose: CodePurpose, channel: Channel, minutes = 10) {
   const target = channel === 'email' ? user.email : user.phone;
   if (!target) throw new HttpError(422, channel === 'whatsapp' ? 'No WhatsApp number is saved for this account.' : 'No email is saved for this account.');
   rateLimit(`code:${channel}:${target}`, 5, 60 * 60_000);
-  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-  const id = uid();
-  db.run("update auth_code set used_at = ? where user_id = ? and purpose = ? and used_at is null", now(), user.id, purpose);
-  db.run('insert into auth_code (id, user_id, purpose, channel, target, code_hash, attempts, expires_at, created_at) values (?,?,?,?,?,?,0,?,?)', id, user.id, purpose, channel, target, hash(id, code), new Date(Date.now() + 10 * 60_000).toISOString(), now());
+  const code = newCode(db, user.id, purpose, channel, target, minutes);
   if (channel === 'email') {
-    const text = `Your Tijar code is ${code}\n\nIt works for 10 minutes. If you did not ask for it, you can ignore this email.`;
-    const html = `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;border-radius:16px;background:#EEF7F4"><h2 style="color:#1A1D2E;margin:0 0 8px">${subject[purpose]}</h2><p style="color:#555">Your Tijar code:</p><div style="font-size:34px;font-weight:800;letter-spacing:8px;color:#0F8A6F;margin:12px 0">${code}</div><p style="color:#888;font-size:13px">It works for 10 minutes. If you did not ask for it, ignore this email.</p></div>`;
+    const text = `Your Tijar code is ${code}\n\nIt works for ${minutes} minutes. If you did not ask for it, you can ignore this email.`;
+    const html = `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;border-radius:16px;background:#EEF7F4"><h2 style="color:#1A1D2E;margin:0 0 8px">${subject[purpose]}</h2><p style="color:#555">Your Tijar code:</p><div style="font-size:34px;font-weight:800;letter-spacing:8px;color:#0F8A6F;margin:12px 0">${code}</div><p style="color:#888;font-size:13px">It works for ${minutes} minutes. If you did not ask for it, ignore this email.</p></div>`;
     await sendEmail(db, target, `${subject[purpose]}: ${code}`, text, html);
   } else await sendWhatsAppCode(db, target, code);
   return { sentTo: mask(target, channel) };

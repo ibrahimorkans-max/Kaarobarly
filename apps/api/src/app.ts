@@ -30,6 +30,7 @@ import * as saas2 from './saas2';
 import * as push from './push';
 import * as site from './website';
 import * as msg from './messaging';
+import * as signin from './signin';
 import { MiniApp } from './mini';
 import { portalInvoice, portalPage } from './portal';
 import * as ai from './ai';
@@ -233,22 +234,23 @@ export function createApp(db: Db) {
 
   app.get('/health', (_req, res) => res.json({ ok: true }));
 
-  app.post('/auth/register', (req, res) => {
-    saas.rateLimit(`register:${req.ip}`, 20, 60 * 60_000);
-    const body = z
-      .object({
-        businessName: z.string().trim().min(2).max(200),
-        name: z.string().trim().min(2).max(200),
-        email: z.string().trim().email(),
-        password: z.string().min(8, 'Password must be at least 8 characters').max(200),
-        deviceName: z.string().max(100).default(''),
-        referralCode: z.string().trim().max(20).default(''),
-        phone: z.string().trim().max(30).default(''),
-      })
-      .parse(req.body);
+  const registerSchema = z.object({
+    businessName: z.string().trim().min(2).max(200),
+    name: z.string().trim().min(2).max(200),
+    email: z.string().trim().email(),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(200),
+    deviceName: z.string().max(100).default(''),
+    referralCode: z.string().trim().max(20).default(''),
+    phone: z.string().trim().max(30).default(''),
+  });
+  /** Open a new business with its owner; the same for the form and for Google or Facebook. */
+  function createAccount(body: z.infer<typeof registerSchema>, more: (u: Row) => void = () => {}) {
+    const rules = signin.settings(db);
+    if (!rules.signupOpen) throw new HttpError(403, signin.SIGNUP_CLOSED);
+    if (rules.askPhone === 'required' && !body.phone) throw new HttpError(422, 'Enter your WhatsApp number.');
     const phone = body.phone ? msg.normalizePhone(body.phone) : '';
     if (body.phone && phone.length < 10) throw new HttpError(422, 'Enter the WhatsApp number with the country code, e.g. 0300 1234567.');
-    const out = db.tx(() => {
+    return db.tx(() => {
       if (db.get('select 1 from app_user where email = ?', body.email)) throw new HttpError(409, 'An account with this email already exists.');
       if (phone && db.get('select 1 from app_user where phone = ?', phone)) throw new HttpError(409, 'An account with this WhatsApp number already exists.');
       const tenantId = uid();
@@ -260,11 +262,67 @@ export function createApp(db: Db) {
       saas.startTrial(db, tenantId);
       saas2.creditReferral(db, tenantId, body.referralCode);
       if (phone) db.run('update app_user set phone = ? where id = ?', phone, userId);
+      more(db.get('select * from app_user where id = ?', userId)!);
       db.audit(tenantId, userId, 'tenant.register', 'tenant', tenantId);
       return openSession(db.get('select * from app_user where id = ?', userId)!, body.deviceName);
     });
-    const ch = msg.channels(db);
-    res.status(201).json({ ...out, verify: ch });
+  }
+
+  app.post('/auth/register', (req, res) => {
+    saas.rateLimit(`register:${req.ip}`, 20, 60 * 60_000);
+    const out = createAccount(registerSchema.parse(req.body));
+    res.status(201).json({ ...out, verify: msg.channels(db) });
+  });
+
+  // ------------------------------------------------------------ continue with Google or Facebook
+
+  const originOf = (req: Request) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const providerOf = (req: Request) => z.enum(signin.PROVIDERS).parse(req.params.provider);
+  /** these two are opened by the browser, so a problem is shown as a page */
+  const sorry = (res: Response, e: unknown) => {
+    const known = e instanceof HttpError;
+    if (!known) console.warn('sign-in page failed:', e);
+    res.status(known ? e.status : 500).type('html').send(`<meta name="viewport" content="width=device-width"><p style="font-family:sans-serif;padding:24px">${known ? e.message : 'Something went wrong. Please try again.'}</p>`);
+  };
+  app.get('/auth/social/:provider/start', (req, res) => {
+    try {
+      saas.rateLimit(`social:${req.ip}`, 60, 60 * 60_000);
+      res.setHeader('Cache-Control', 'no-store');
+      res.redirect(signin.start(db, providerOf(req), originOf(req), String(req.query.return ?? ''), String(req.query.challenge ?? '')));
+    } catch (e) {
+      sorry(res, e);
+    }
+  });
+  app.get('/auth/social/:provider/callback', async (req, res) => {
+    try {
+      saas.rateLimit(`social:${req.ip}`, 60, 60 * 60_000);
+      res.setHeader('Cache-Control', 'no-store');
+      res.redirect(await signin.callback(db, providerOf(req), originOf(req), { state: String(req.query.state ?? ''), code: String(req.query.code ?? ''), error: String(req.query.error ?? '') }));
+    } catch (e) {
+      sorry(res, e);
+    }
+  });
+  /** The app collects the result: signed in, or the details for a new account. */
+  app.post('/auth/social/claim', (req, res) => {
+    saas.rateLimit(`login:${req.ip}`, 30, 15 * 60_000);
+    const body = signin.claimSchema.parse(req.body);
+    const r = signin.claim(db, body.code, body.verifier);
+    if ('signup' in r) return res.json(r);
+    db.run('update app_user set failed_logins = 0, locked_until = null where id = ?', r.user.id);
+    db.audit(r.user.tenant_id, r.user.id, 'auth.login', 'user', r.user.id, { device: body.deviceName, by: 'social' });
+    res.json(openSession(r.user, body.deviceName));
+  });
+  app.post('/auth/social/register', (req, res) => {
+    saas.rateLimit(`register:${req.ip}`, 20, 60 * 60_000);
+    const { code, verifier } = signin.claimSchema.parse(req.body);
+    const s = signin.claimForSignup(db, code, verifier);
+    // the email always comes from the service, never from the form; the random password can be replaced with Forgot password
+    const body = registerSchema.parse({ ...req.body, email: s.profile.email, password: newRefreshToken().slice(0, 100) });
+    const out = createAccount(body, (u) => {
+      if (s.profile.emailVerified) db.run('update app_user set email_verified = 1 where id = ?', u.id);
+      s.done(u);
+    });
+    res.status(201).json({ ...out, verify: msg.channels(db) });
   });
 
   app.post('/auth/login', (req, res) => {
@@ -290,17 +348,24 @@ export function createApp(db: Db) {
   /** Which ways of receiving a code this service offers. */
   app.get('/auth/channels', (_req, res) => res.json({ ...msg.channels(db), trialDays: saas.trialSettings(db).days }));
 
+  /** Everything the login, sign-up and forgot-password pages show; set by the SaaS owner. */
+  app.get('/auth/options', (_req, res) => res.json(signin.options(db)));
+
   const loginOrPhone = z.string().trim().min(3, 'Enter your email or WhatsApp number').max(200);
   /** Forgot password or sign in with a code. The answer is the same whether or not the account exists. */
   app.post('/auth/code', async (req, res, next) => {
     try {
       saas.rateLimit(`code:${req.ip}`, 15, 60 * 60_000);
       const body = z.object({ login: loginOrPhone, purpose: z.enum(['reset', 'login']), channel: z.enum(['email', 'whatsapp']) }).parse(req.body);
+      const rules = signin.settings(db);
+      if (body.purpose === 'login' && !rules.codeLogin) throw new HttpError(403, 'Signing in with a code is switched off. Use your password.');
       const u = msg.findUser(db, body.login);
       const ok = u && (body.channel === 'email' ? !!u.email : !!u.phone);
       if (!msg.channels(db)[body.channel]) throw new HttpError(503, body.channel === 'email' ? 'Email codes are not available yet.' : 'WhatsApp codes are not available yet.');
-      if (ok) res.json(await msg.issueCode(db, u!, body.purpose, body.channel));
-      else res.json({ sentTo: '' });
+      if (ok) await msg.issueCode(db, u!, body.purpose, body.channel, rules.codeMinutes);
+      // say back only what was typed, so the answer does not show whether the account exists
+      const typed = body.login.includes('@') ? 'email' : 'whatsapp';
+      res.json({ sentTo: typed === body.channel ? msg.mask(typed === 'email' ? body.login : msg.normalizePhone(body.login), typed) : '' });
     } catch (e) {
       next(e);
     }
@@ -317,7 +382,9 @@ export function createApp(db: Db) {
     const u = byLogin(body.login);
     const c = msg.checkCode(db, u.id, 'reset', body.code);
     db.tx(() => {
-      db.run(`update app_user set password_hash = ?, failed_logins = 0, locked_until = null, ${c.channel === 'email' ? 'email_verified' : 'phone_verified'} = 1 where id = ?`, hashPassword(body.password), u.id);
+      // a code read out by support proves nothing about the email or number
+      const proved = c.channel === 'email' ? ', email_verified = 1' : c.channel === 'whatsapp' ? ', phone_verified = 1' : '';
+      db.run(`update app_user set password_hash = ?, failed_logins = 0, locked_until = null${proved} where id = ?`, hashPassword(body.password), u.id);
       db.run('update auth_session set revoked_at = ? where user_id = ? and revoked_at is null', now(), u.id);
       db.audit(u.tenant_id, u.id, 'auth.reset', 'user', u.id, { channel: c.channel });
     });
@@ -327,6 +394,7 @@ export function createApp(db: Db) {
   app.post('/auth/login-code', (req, res) => {
     saas.rateLimit(`login:${req.ip}`, 30, 15 * 60_000);
     const body = z.object({ login: loginOrPhone, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'), deviceName: z.string().max(100).default('') }).parse(req.body);
+    if (!signin.settings(db).codeLogin) throw new HttpError(403, 'Signing in with a code is switched off. Use your password.');
     const u = byLogin(body.login);
     const c = msg.checkCode(db, u.id, 'login', body.code);
     db.run(`update app_user set failed_logins = 0, locked_until = null, ${c.channel === 'email' ? 'email_verified' : 'phone_verified'} = 1 where id = ?`, u.id);
@@ -597,7 +665,7 @@ export function createApp(db: Db) {
       const { channel } = z.object({ channel: z.enum(['email', 'whatsapp']) }).parse(req.body);
       const u = db.get('select * from app_user where id = ?', req.auth.userId);
       if (!u) throw new HttpError(404, 'Account not found.');
-      res.json(await msg.issueCode(db, u, 'verify', channel));
+      res.json(await msg.issueCode(db, u, 'verify', channel, signin.settings(db).codeMinutes));
     } catch (e) {
       next(e);
     }
@@ -614,6 +682,33 @@ export function createApp(db: Db) {
     if (db.get('select 1 from app_user where phone = ? and id <> ?', phone, req.auth.userId)) throw new HttpError(409, 'Another account uses this number.');
     db.run('update app_user set phone = ?, phone_verified = 0 where id = ?', phone, req.auth.userId);
     res.json(userDto(db.get('select * from app_user where id = ?', req.auth.userId)!));
+  });
+
+  // SaaS owner: login and sign-up settings, and helping a customer who is locked out
+  app.get('/platform/signin', (req, res) => {
+    platformOnly(req);
+    res.json(signin.adminSettings(db, originOf(req)));
+  });
+  app.put('/platform/signin', (req, res) => {
+    platformOnly(req);
+    signin.saveSettings(db, signin.settingsSchema.parse(req.body));
+    res.json(signin.adminSettings(db, originOf(req)));
+  });
+  app.put('/platform/signin/:provider', (req, res) => {
+    platformOnly(req);
+    signin.saveProvider(db, providerOf(req), signin.providerSchema.parse(req.body));
+    res.json(signin.adminSettings(db, originOf(req)));
+  });
+  app.post('/platform/reset-code', (req, res) => {
+    const by = platformOnly(req);
+    const { login } = z.object({ login: loginOrPhone }).parse(req.body);
+    const u = msg.findUser(db, login);
+    if (!u) throw new HttpError(404, 'No active account uses this email or number.');
+    if (saas.isPlatformAdmin(u.email) && u.email !== by) throw new HttpError(403, 'Another administrator has to reset their own password.');
+    const { codeMinutes } = signin.settings(db);
+    const code = msg.supportCode(db, u, codeMinutes);
+    db.audit(u.tenant_id, u.id, 'auth.reset_code', 'user', u.id, { by: 'Tijar support' });
+    res.json({ code, minutes: codeMinutes, name: u.name, email: u.email });
   });
 
   // SaaS owner: email, WhatsApp and Firebase connections

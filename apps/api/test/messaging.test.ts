@@ -114,7 +114,7 @@ test('email and WhatsApp codes: verify, reset password, sign in with a code', as
   assert.equal((await call('', 'POST', '/auth/reset', { login: '03001234567', code: waCode, password: 'again-pass-789' })).status, 422, 'a code works once');
 
   // sign in with an email code; unknown accounts get the same answer
-  assert.deepEqual((await call('', 'POST', '/auth/code', { login: 'nobody@msg.dev', purpose: 'login', channel: 'email' })).body, { sentTo: '' });
+  assert.deepEqual((await call('', 'POST', '/auth/code', { login: 'nobody@msg.dev', purpose: 'login', channel: 'email' })).body, { sentTo: 'no••••@msg.dev' });
   await call('', 'POST', '/auth/code', { login: 'sara@msg.dev', purpose: 'login', channel: 'email' });
   const li = await call('', 'POST', '/auth/login-code', { login: 'sara@msg.dev', code: codeIn(mails.at(-1)!) });
   assert.equal(li.status, 200, JSON.stringify(li.body));

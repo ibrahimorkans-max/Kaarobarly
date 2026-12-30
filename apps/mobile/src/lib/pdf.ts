@@ -28,6 +28,9 @@ import {
   type Purchase,
   type Quotation,
   type ReportData,
+  PAY_CARD_CSS,
+  payCardHtml,
+  payLines,
 } from './shared';
 
 export type Paper = 'A4' | 'A5' | 'thermal' | 'thermal58' | RollPaper;
@@ -172,7 +175,7 @@ const UR: Record<string, string> = {
   'Authorized signature': 'مجاز دستخط', Reference: 'حوالہ', Ref: 'حوالہ', Method: 'طریقہ', 'Transaction ID': 'ٹرانزیکشن آئی ڈی', Amount: 'رقم', Receipt: 'رسید', Due: 'واجب',
   Status: 'حالت', Details: 'تفصیلات', 'Payment method': 'ادائیگی کا طریقہ', 'Received by': 'وصول کنندہ', 'This payment': 'یہ ادائیگی', 'Bank details': 'بینک کی تفصیل',
   'Thank you for your business!': 'آپ کے کاروبار کا شکریہ!', 'Scan to pay': 'ادائیگی کے لیے اسکین کریں', 'Scan to view online': 'آن لائن دیکھنے کے لیے اسکین کریں',
-  'Bank information': 'بینک کی معلومات', 'Terms and conditions': 'شرائط و ضوابط', 'Payment terms': 'ادائیگی کی شرائط', 'Office address': 'دفتر کا پتہ',
+  'Bank information': 'بینک کی معلومات', 'Account name': 'اکاؤنٹ کا نام', 'Account number': 'اکاؤنٹ نمبر', 'Bank name': 'بینک کا نام', 'Payment information': 'ادائیگی کی معلومات', 'Terms and conditions': 'شرائط و ضوابط', 'Payment terms': 'ادائیگی کی شرائط', 'Office address': 'دفتر کا پتہ',
   'Amount received': 'وصول شدہ رقم', 'Applied to': 'برائے', 'Bill to': 'بنام', Client: 'کلائنٹ', 'Payment info': 'ادائیگی کی معلومات',
   PAID: 'ادا شدہ', UNPAID: 'غیر ادا شدہ', OVERDUE: 'واجب الادا', 'PARTIALLY PAID': 'جزوی ادا', DRAFT: 'مسودہ', To: 'بنام',
 };
@@ -204,9 +207,9 @@ function qrFor(d: InvoiceDoc): { svg: string; label: string; hint: string } | nu
     const url = `${API_URL}/p/${d.client.portalToken}`;
     return { svg: qrSvg(url), label: 'Scan to view online', hint: url };
   }
-  const lines = [b.tradingName || b.legalName, b.iban && `IBAN: ${b.iban}`, b.bankDetails, d.invoice.number && `Ref: ${d.invoice.number}`, `Amount: ${formatMoney(d.invoice.balance || d.invoice.total, d.invoice.currency, d.invoice.currencyPrecision)}`].filter(Boolean);
-  if (!b.iban && !b.bankDetails) return null;
-  return { svg: qrSvg(lines.join('\n')), label: 'Scan to pay', hint: b.iban ? `IBAN ${b.iban}` : 'Bank details' };
+  const lines = [b.tradingName || b.legalName, ...payLines(b).map(([k, v]) => `${k}: ${v}`), b.bankDetails, d.invoice.number && `Ref: ${d.invoice.number}`, `Amount: ${formatMoney(d.invoice.balance || d.invoice.total, d.invoice.currency, d.invoice.currencyPrecision)}`].filter(Boolean);
+  if (!payLines(b).length && !b.bankDetails) return null;
+  return { svg: qrSvg(lines.join('\n')), label: 'Scan to pay', hint: b.iban ? `IBAN ${b.iban}` : [b.bankName, b.accountNumber].filter(Boolean).join(' ') || 'Bank details' };
 }
 
 /** A credit note, printed with the invoice designs. */
@@ -291,7 +294,7 @@ function parts(d: InvoiceDoc) {
     ${tailHtml(i.notes, b)}`;
 
   const purchase = d.docType === 'purchase' || d.docType === 'order' || d.docType === 'receipt';
-  const bank = purchase ? '' : [b.bankDetails && nl(b.bankDetails), b.iban && `IBAN: ${esc(b.iban)}`, b.paymentInstructions && nl(b.paymentInstructions)].filter(Boolean).join('<br/>');
+  const bank = purchase ? '' : payCardHtml(b);
   const name = esc(b.tradingName || b.legalName);
   const clientLines = [esc(c.contactPerson), nl(i.billingAddress || [c.address, c.city, c.province, c.country].filter(Boolean).join(', ')), esc(c.phone), esc(c.email), c.ntn && `NTN: ${esc(c.ntn)}`, ...printedValues('client', c.custom).map(([k, v]) => `${esc(k)}: ${esc(v)}`)].filter(Boolean).join('<br/>');
   const issuerLines = [nl(b.address), b.ntn && `NTN: ${esc(b.ntn)}`, b.registrationNo && `Reg: ${esc(b.registrationNo)}`].filter(Boolean).join('<br/>');
@@ -367,6 +370,8 @@ function ocean(p: Parts): [string, string] {
 .cols { display: flex; padding: 0 36px 0 0; gap: 22px; border-top: 2px solid var(--a); border-bottom: 2px solid var(--a); margin-left: 0; }
 .side { width: 27%; background: #e9ebef; border-radius: 0 26px 26px 0; padding: 22px 16px 22px 36px; }
 .side .label { color: #1c1c1e; }
+.side .pc { padding: .8em; }
+.side .pc .num { font-size: 1.05em; letter-spacing: 0; }
 .main { flex: 1; padding: 10px 0 16px; min-width: 0; }
 .items th { border-bottom: 2px solid var(--a); padding-top: 12px; padding-bottom: 12px; }
 .tot { width: 62%; margin-left: auto; margin-top: 8px; }
@@ -416,12 +421,11 @@ function violet(p: Parts): [string, string] {
     <div class="addr"><div><b>Office address</b><div class="muted">${p.issuerLines || '&#160;'}</div>${p.b.phone ? `<div style="margin-top:8px;font-weight:700">${esc(p.b.phone)}</div>` : ''}</div>
       <div style="min-width:36%"><b>To:</b><br/><b>${esc(p.c.name)}</b><div class="muted">${p.clientLines}</div>${p.i.reference ? `<div class="muted">Ref: ${esc(p.i.reference)}</div>` : ''}</div></div>
     <table class="items">${p.head}${p.rows}</table>
-    <div class="two" style="margin-top:6px"><div style="padding-top:18px">${block('Note:', p.notes)}</div><div><table class="tot" style="width:100%">${p.sub}${p.grand}${p.paidRows}</table></div></div>
+    <div class="two" style="margin-top:6px"><div style="padding-top:12px">${block('Payment info:', p.bank)}${block('Note:', p.notes)}</div><div><table class="tot" style="width:100%">${p.sub}${p.grand}${p.paidRows}</table></div></div>
     ${p.extras}
     <div class="two" style="margin-top:20px;align-items:flex-end"><div class="thanks">${p.footer}</div><div style="display:flex;justify-content:flex-end">${p.sig}</div></div>
     <div class="grow"></div>
     <div class="ft"><div><div class="label">Questions?</div><span class="muted">${p.contacts.join('<br/>') || '&#160;'}</span></div>
-      <div><div class="label">Payment info:</div><span class="muted">${p.bank || '&#160;'}</span></div>
       <div><div class="label">Terms &amp; conditions:</div><span class="muted">${p.terms || '&#160;'}</span></div></div></div>`;
   return [css, body];
 }
@@ -450,7 +454,7 @@ function crimson(p: Parts): [string, string] {
     <div class="info"><div><div class="label" style="text-transform:uppercase">${p.L.to}:</div><b>${esc(p.c.name)}</b><div class="muted">${p.clientLines}</div></div>
       <div class="box"><div><b>${p.L.short} number</b><div class="muted">${p.number}</div></div><div><b>Date</b><div class="muted">${fd(p.i.issueDate)}</div></div><div><b>${p.L.due}</b><div class="muted">${fd(p.i.dueDate)}</div></div></div></div>
     <table class="items">${p.head}${p.rows}</table>
-    <div class="two" style="margin-top:20px"><div><div class="two" style="gap:14px"><div>${block('Payment method', p.bank || p.payFallback)}</div><div>${block('Terms &amp; condition', p.terms)}</div></div>${p.notes ? `<div class="muted">${p.notes}</div>` : ''}</div>
+    <div class="two" style="margin-top:20px"><div><div class="two" style="gap:14px"><div style="flex:1.9">${block('Payment method', p.bank || p.payFallback)}</div><div>${block('Terms &amp; condition', p.terms)}</div></div>${p.notes ? `<div class="muted">${p.notes}</div>` : ''}</div>
       <div><table class="tot">${p.sub}${p.grand}${p.paidRows}</table></div></div>
     ${p.extras}
     <div class="two" style="margin-top:26px;align-items:flex-end"><div>${p.sig}</div><div class="r" style="white-space:normal"><div class="thanks">${p.footer}</div><div class="muted" style="margin-top:6px">${p.contacts.join(' &#160;·&#160; ')}</div></div></div>
@@ -536,8 +540,8 @@ function tijar(p: Parts): [string, string] {
       <div class="cd amt"><div class="label">${due ? 'Balance due' : 'Total amount'}</div><div class="big">${p.m(due ? p.i.balance : p.i.total)}</div><div style="opacity:.9;font-size:.85em;font-weight:700;letter-spacing:1px">${p.status}</div></div>
     </div>
     <div class="body"><table class="items">${p.head}${p.rows}</table>
-      <div class="lower"><div>${box('Payment information', p.bank || p.payFallback)}${box('Terms and conditions', p.terms)}</div>
-        <div><div class="tcard"><table class="tot">${p.sub}${p.grand}${p.paidRows}</table></div><div style="display:flex;justify-content:flex-end;margin-top:16px">${p.sig}</div></div></div>
+      <div class="lower"><div>${box('Payment information', p.bank || p.payFallback)}${p.bank ? '' : box('Terms and conditions', p.terms)}</div>
+        <div><div class="tcard"><table class="tot">${p.sub}${p.grand}${p.paidRows}</table></div><div style="display:flex;justify-content:flex-end;gap:12px;margin-top:${p.bank ? 10 : 16}px">${p.bank && p.terms ? `<div style="flex:1;min-width:0">${box('Terms and conditions', p.terms)}</div>` : ''}<div>${p.sig}</div></div></div></div>
       ${p.extras}</div>
     <div class="grow"></div>
     <div class="ftr"><span class="thanks">${p.footer}</span><span>${p.contacts.join(' &#160;·&#160; ')}</span></div></div>`;
@@ -694,7 +698,7 @@ export function invoiceHtml(d: InvoiceDoc, paper: Paper = 'A4', template?: Invoi
   if (isThermal(paper)) return thermalInvoice(d, paper);
   const chosen: InvoiceTemplate = template ?? d.business.invoiceTemplate ?? 'amber';
   const [css, body] = DESIGNS[chosen](parts(d));
-  const html = shell(`${d.docType === 'quotation' ? 'Quotation' : d.docType === 'purchase' ? 'Purchase' : 'Invoice'} ${d.invoice.number ?? 'Draft'}`, paper, css + QR_CSS, body, colorVars(chosen, chosen === (d.business.invoiceTemplate ?? 'amber') ? d.business.accentColor : ''));
+  const html = shell(`${d.docType === 'quotation' ? 'Quotation' : d.docType === 'purchase' ? 'Purchase' : 'Invoice'} ${d.invoice.number ?? 'Draft'}`, paper, css + QR_CSS + PAY_CARD_CSS, body, colorVars(chosen, chosen === (d.business.invoiceTemplate ?? 'amber') ? d.business.accentColor : ''));
   return localize(html, d.business.docLanguage ?? 'en');
 }
 
